@@ -1,0 +1,281 @@
+import { estimate } from './sheetPacking'
+import { remnants, fragmentation, minSize } from './contours'
+import { triangleKey } from './trianglePairs'
+import { layoutKey } from './manualRotation'
+import { contourNest, cheaper, footprint } from './contourNest'
+import { fillDisc } from './disc'
+import { refine, applyPositions } from './geometry'
+import { barNest } from './barNest'
+import { compactSheets, clusterExtent } from './sheetNest'
+export const sample = {
+  name: 'Комплект полок',
+  material: 'ЛДСП · Дуб',
+  kind: 'Лист',
+  w: 2440,
+  h: 1220,
+  t: 18,
+  k: 3,
+  m: 8,
+  parts: [
+    ['Боковина', 920, 360, 2],
+    ['Полка', 650, 280, 3],
+    ['Перемычка', 420, 180, 2],
+  ].map(([name, w, h, q], i) => ({
+    id: 'p' + i,
+    name,
+    w,
+    h,
+    q,
+    shape: 'Прямоугольник',
+    rotate: true,
+    edges: 0,
+  })),
+}
+export const bar = (s) => ['Кругляк', 'Профиль'].includes(s.kind)
+export const dims = (s) => [s.w, s.h, s.kind === 'Кругляк' ? s.h : s.t]
+export const blank = () => ({
+  id: crypto.randomUUID(),
+  name: 'Деталь',
+  w: 300,
+  h: 150,
+  q: 1,
+  shape: 'Прямоугольник',
+  rotate: true,
+  edges: 0,
+})
+function attemptLayout(fn) {
+  try {
+    return fn()
+  } catch (error) {
+    if (error.message.startsWith('Не помещается на заготовку:')) return null
+    throw error
+  }
+}
+function restoresPositions(s, boards) {
+  const stored = Object.entries(s.positions || {})
+  return (
+    stored.length > 0 &&
+    stored.every(([id, value]) =>
+      boards.some((b) => b.id === id && b.signature === value.signature),
+    )
+  )
+}
+export function calculate(s, baseline = false) {
+  if (!baseline && s.manualBase?.key === layoutKey(s))
+    return s.manualBase.boards.map((b) =>
+      applyPositions({ ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour }, { ...b }),
+    )
+
+  const [W, H, T] = dims(s).map(Number),
+    k = Number(s.k),
+    m = Number(s.m)
+  if (
+    ![W, H, T].every((n) => n > 0 && n <= 100000) ||
+    s.k === '' ||
+    s.m === '' ||
+    !Number.isFinite(k) ||
+    !Number.isFinite(m) ||
+    k < 0 ||
+    m < 0 ||
+    2 * m >= W ||
+    (!bar(s) && 2 * m >= H)
+  )
+    throw Error('Проверьте размеры заготовки, пропил и отступ.')
+  s = { ...s, k, m }
+  if (s.parts.reduce((n, p) => n + Number(p.q), 0) > 2000)
+    throw Error('Допускается до 2000 экземпляров.')
+  const parts = s.parts.map((p) => {
+    const w = Number(p.w),
+      h = bar(s) ? H : p.shape === 'Круг' ? w : Number(p.h),
+      q = Number(p.q)
+    if (
+      !p.name.trim() ||
+      !Number.isFinite(w) ||
+      !Number.isFinite(h) ||
+      w <= 0 ||
+      h <= 0 ||
+      !Number.isInteger(q) ||
+      q < 1
+    )
+      throw Error('Заполните название, положительные размеры и целое количество в каждой строке.')
+    return {
+      name: p.id,
+      mat: s.material,
+      t: T,
+      w,
+      h,
+      q,
+      grain: bar(s) || p.angle != null || !p.rotate,
+    }
+  })
+  const shaped =
+    !bar(s) &&
+    (s.parts.some(
+      (p) =>
+        p.shape === 'Контур' || Number(p.angle) % 360 || Object.keys(p.instanceAngles || {}).length,
+    ) ||
+      s.inventory?.find((i) => i.id === s.source)?.contour)
+  if (shaped) {
+    if (baseline) return contourNest(s, false)
+    let best = null,
+      bestRank = null
+    const seenTriangles = new Set()
+    const hasPairs = s.parts.some((p) => {
+      const key = p.shape === 'Контур' && triangleKey(p)
+      if (!key) return false
+      if (p.q >= 2 || seenTriangles.has(key)) return true
+      seenTriangles.add(key)
+      return false
+    })
+    const trials =
+      s.parts.length === 1 ? [{ order: 2 }] : [{ order: 1 }, { order: 2 }, { order: 0 }]
+    if (hasPairs) trials.unshift({ order: 2, pairTriangles: true })
+    trials.push({ order: 2, nominalOnly: true }, { order: 2, fragmentAware: true })
+    const rectanglesOnly = s.parts.every((p) => p.shape === 'Прямоугольник')
+    if (rectanglesOnly) trials.push({ order: 2, clustered: true })
+    for (const { order, ...options } of trials) {
+      const trial = attemptLayout(() => contourNest({ ...s, ...options }, true, order))
+      if (!trial) continue
+      const purchase = trial.reduce((n, b) => n + (b.stock ? 0 : b.w * b.h), 0)
+      const split = trial.reduce((n, b) => n + fragmentation(remnants(s, b), minSize(s)).penalty, 0)
+      const extent = trial.reduce(
+        (n, b) => n + footprint(b.parts) + (rectanglesOnly ? 0.15 * clusterExtent(b.parts, m) : 0),
+        0,
+      )
+      const rank = { purchase, count: trial.length, shape: extent + 2 * split }
+      const orderByStock =
+        bestRank && (rank.purchase - bestRank.purchase || rank.count - bestRank.count)
+      if (bestRank && orderByStock > 0) continue
+      if (bestRank && orderByStock === 0) {
+        if (rank.shape > bestRank.shape + 0.1) continue
+        if (Math.abs(rank.shape - bestRank.shape) <= 0.1 && !cheaper(s, trial, best)) continue
+      }
+      best = trial
+      bestRank = rank
+    }
+    if (!best) throw Error('Не помещается на заготовку: проверьте размеры и угол деталей.')
+    return best.map((b) =>
+      applyPositions({ ...s, disc: b.disc, boundary: b.contour, w: b.w, h: b.h }, b),
+    )
+  }
+  const purchase = (s.source && s.purchase) || s
+  const cfg = { w: +purchase.w - 2 * m, h: bar(s) ? +purchase.h : +purchase.h - 2 * m, k }
+  const disc =
+    s.source && s.inventory.find((i) => i.id === s.source)?.shape === 'Круг'
+      ? fillDisc(s, parts)
+      : null
+  const stock =
+    s.source && !disc
+      ? [{ id: s.source, mat: s.material, t: T, w: W - 2 * m, h: bar(s) ? H : H - 2 * m }]
+      : []
+  function layout(pattern) {
+    const boards = new Map()
+    const result = estimate(
+      disc ? disc.rest : parts,
+      stock,
+      cfg,
+      (b, p, r) => {
+        if (!boards.has(b.id))
+          boards.set(b.id, {
+            parts: [],
+            cuts: [],
+            used: 0,
+            stock: b.source === 'rack',
+            w: b.w + 2 * m,
+            h: b.h + (bar(s) ? 0 : 2 * m),
+          })
+        const row = s.parts.find((r) => r.id === p.name),
+          circle = !bar(s) && row.shape === 'Круг',
+          board = boards.get(b.id)
+        const x = p.x + m,
+          y = p.y + (bar(s) ? 0 : m),
+          vertical = pattern === 4
+        const right = p.w < r.w ? [x + p.w, y, x + p.w, y + (vertical ? r.h : p.h)] : null
+        const bottom = p.h < r.h ? [x, y + p.h, x + (vertical ? p.w : r.w), y + p.h] : null
+        board.cuts.push(...(vertical ? [right, bottom] : [bottom, right]).filter(Boolean))
+        board.parts.push({
+          ...p,
+          id: row.id,
+          label: row.name,
+          x: p.x + m,
+          y: p.y + (bar(s) ? 0 : m),
+          circle,
+          rotate: p.w !== Number(row.w),
+        })
+        board.used += p.w * p.h * (circle ? Math.PI / 4 : 1)
+      },
+      pattern,
+    )
+    if (result.missing.length)
+      throw Error(
+        'Не помещается на заготовку: ' + s.parts.find((p) => p.id === result.missing[0]).name,
+      )
+    const resultBoards = [...boards].map(([id, b]) => ({
+      ...b,
+      id,
+      fill: b.used / (W * H),
+      free: result.remaining
+        .filter((r) => r.boardId === id)
+        .map((r) => ({ ...r, x: r.x + m, y: r.y + (bar(s) ? 0 : m) })),
+    }))
+    if (disc?.board.parts.length) resultBoards.unshift(structuredClone(disc.board))
+    return resultBoards
+  }
+  if (baseline) return refine(s, layout(0), false)
+  if (bar(s)) {
+    let best = refine(s, barNest(s, parts))
+    if (Object.keys(s.positions || {}).length && !restoresPositions(s, best)) {
+      for (const pattern of [0, 1, 2, 4]) {
+        const previous = refine(s, layout(pattern))
+        if (restoresPositions(s, previous)) {
+          best = previous
+          break
+        }
+      }
+    }
+    return best.map((b) => applyPositions({ ...s, w: b.w, h: b.h }, b))
+  }
+  let best = refine(s, layout(0))
+  for (const pattern of [1, 2, 4]) {
+    const trial = refine(s, layout(pattern))
+    if (cheaper(s, trial, best)) best = trial
+  }
+  if (
+    !bar(s) &&
+    s.parts.some((p) => p.shape === 'Круг') &&
+    parts.reduce((n, p) => n + p.q, 0) <= 120
+  ) {
+    const trial = attemptLayout(() => contourNest(s, true))
+    if (trial && cheaper(s, trial, best)) best = trial
+  }
+  const ordinary = refine(s, layout(0), false)
+  if (cheaper(s, ordinary, best)) best = ordinary
+  if (!disc && s.parts.every((p) => p.shape !== 'Круг') && !restoresPositions(s, best)) {
+    const rank = (bs) => [
+      bs.filter((b) => !b.stock).length,
+      bs.length,
+      bs.reduce((n, b) => n + clusterExtent(b.parts, m), 0),
+    ]
+    let cost = rank(best)
+    for (const [vertical, banded] of [
+      [false, false],
+      [true, false],
+      [false, true],
+    ]) {
+      const boards = compactSheets(s, parts, vertical, banded)
+      if (!boards) continue
+      const trial = refine(s, boards)
+      if (restoresPositions(s, trial)) {
+        best = trial
+        break
+      }
+      const next = rank(trial),
+        difference = next[0] - cost[0] || next[1] - cost[1] || next[2] - cost[2]
+      if (difference < -0.01 || (Math.abs(difference) <= 0.01 && cheaper(s, trial, best))) {
+        best = trial
+        cost = next
+      }
+    }
+  }
+  return best.map((b) => applyPositions({ ...s, disc: b.disc, w: b.w, h: b.h }, b))
+}

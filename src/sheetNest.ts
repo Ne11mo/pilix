@@ -1,0 +1,141 @@
+import type { CalculationInput, Rect } from './types'
+export type NestRow = { name: string; w: number; h: number; q: number; grain: boolean }
+type Dimensions = { w: number | string; h: number | string }
+type Block = Rect & {
+  id: string
+  name: string
+  label: string
+  grain: boolean
+  rotate: boolean
+  circle: boolean
+}
+interface LayoutSheet {
+  id: string
+  stock: boolean
+  w: number
+  h: number
+  parts: Block[]
+  cuts: number[][]
+  free: Rect[]
+  right: number
+  bottom: number
+  used: number
+}
+// Compare the occupied width and height in millimetres. Weight the perimeter
+// by the size of the job so the score scales with different measurement sizes.
+export function clusterCost(width: number, height: number, partArea: number) {
+  return width * height + (width + height) * Math.sqrt(partArea)
+}
+
+export function clusterExtent(parts: Rect[], m: number) {
+  let right = m,
+    bottom = m,
+    area = 0
+  for (const p of parts) {
+    right = Math.max(right, p.x + p.w)
+    bottom = Math.max(bottom, p.y + p.h)
+    area += p.w * p.h
+  }
+  return clusterCost(right - m, bottom - m, area)
+}
+
+// Use guillotine splits, retaining a valid straight-cut sequence. Choose the
+// available corner that keeps the growing group compact on both axes.
+export function compactSheets(
+  s: CalculationInput,
+  rows: NestRow[],
+  vertical: boolean,
+  banded = false,
+) {
+  const m = +s.m,
+    k = +s.k,
+    purchase = (s.source && s.purchase) || s
+  const specs = new Map(s.parts.map((p) => [p.id, p]))
+  const blank = (v: Dimensions, stock: boolean, id: string): LayoutSheet => ({
+    id,
+    stock,
+    w: +v.w,
+    h: +v.h,
+    parts: [],
+    cuts: [],
+    free: [{ x: m, y: m, w: +v.w - 2 * m, h: +v.h - 2 * m }],
+    right: m,
+    bottom: m,
+    used: 0,
+  })
+  const boards = s.source ? [blank(s, true, s.source)] : []
+  const units = rows
+    .flatMap((p) => Array<NestRow>(p.q).fill(p))
+    .sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h)
+  const targetWidth = Math.sqrt(units.reduce((n, p) => n + (p.w + k) * (p.h + k), 0))
+  function position(b: LayoutSheet, p: NestRow) {
+    let best = null,
+      score = Infinity
+    const turns = [[p.w, p.h]]
+    if (!p.grain && p.w !== p.h) turns.push([p.h, p.w])
+    const total = b.used + p.w * p.h
+    for (const [index, r] of b.free.entries())
+      for (const [w, h] of turns) {
+        if (w > r.w || h > r.h) continue
+        const right = Math.max(b.right, r.x + w),
+          bottom = Math.max(b.bottom, r.y + h)
+        const envelope = clusterCost(right - m, bottom - m, total)
+        let cost = envelope
+        if (banded) {
+          const columns = Math.max(1, Math.round(targetWidth / (w + k)))
+          const width = Math.min(b.w - 2 * m, columns * (w + k) - k)
+          const overflow = Math.max(0, r.x + w - m - width)
+          // Fill each short row before extending the group into the next row.
+          cost = overflow * (b.h + 1) * (b.w + 1) + (r.y - m) * (b.w + 1) + (r.x - m)
+        }
+        if (cost < score) {
+          score = cost
+          best = { index, r, w, h, right, bottom }
+        }
+      }
+    return best
+  }
+  let count = 0
+  for (const p of units) {
+    let board, place
+    for (const b of boards) {
+      place = position(b, p)
+      if (place) {
+        board = b
+        break
+      }
+    }
+    if (!board || !place) {
+      board = blank(purchase, false, 'Лист ' + ++count)
+      place = position(board, p)
+      if (!place) return null
+      boards.push(board)
+    }
+    const { index, r, w, h, right, bottom } = place,
+      { x, y } = r
+    const side = { x: x + w + k, y, w: r.w - w - k, h: vertical ? r.h : h }
+    const below = { x, y: y + h + k, w: vertical ? w : r.w, h: r.h - h - k }
+    const end = w < r.w ? [x + w, y, x + w, y + (vertical ? r.h : h)] : null
+    const cross = h < r.h ? [x, y + h, x + (vertical ? w : r.w), y + h] : null
+    board.cuts.push(
+      ...(vertical ? [end, cross] : [cross, end]).filter((cut): cut is number[] => cut !== null),
+    )
+    board.free.splice(index, 1, ...[side, below].filter((q) => q.w > 0 && q.h > 0))
+    board.parts.push({
+      id: p.name,
+      name: p.name,
+      label: specs.get(p.name)!.name,
+      grain: p.grain,
+      x,
+      y,
+      w,
+      h,
+      rotate: w !== p.w,
+      circle: false,
+    })
+    board.right = right
+    board.bottom = bottom
+    board.used += w * h
+  }
+  return boards.filter((b) => b.parts.length)
+}

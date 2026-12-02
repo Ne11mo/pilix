@@ -1,0 +1,26 @@
+.turnPanel .exactAngle {
+  margin: 6px 0;
+  justify-content: space-between;
+}
+.turnPanel .exactAngle input {
+  width: 7em;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.turnPanel [aria-invalid='true'] {
+  border-color: #b73822;
+}
+.turnPanel small[role='alert'] {
+  color: #b73822;
+}
+.cutoutStart {
+  display: inline-flex;
+  gap: 0.45em;
+  align-items: center;
+}
+.areaControls .vertexCount {
+  font-variant-numeric: tabular-nums;
+}
+.areaControls .areaHint {
+  flex-basis: 100%;
+}

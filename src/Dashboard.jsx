@@ -1,0 +1,119 @@
+import { Economy } from './Economy'
+import { stockArea } from './disc'
+import React from 'react'
+import { Layers3, Printer, ArrowUpRight, Sun, Moon } from 'lucide-react'
+import { Drawing } from './Map'
+export function Dashboard({
+  s,
+  calc,
+  open,
+  dark,
+  toggle,
+  stock,
+  change,
+  newOrder,
+  finish,
+  edit,
+  orders,
+}) {
+  const boards = calc.boards,
+    used = boards.reduce((n, b) => n + b.used, 0),
+    count = boards.length,
+    fromStock = boards.filter((b) => b.stock).length,
+    totalArea = boards.reduce((n, b) => n + stockArea(b), 0),
+    purchase = (s.source && s.purchase) || s
+  return (
+    <div className="home">
+      <header>
+        <b className="brand">
+          <Layers3 />
+          Pilix
+        </b>
+        <button onClick={orders}>Все заказы</button>
+        <div className="spacer" />
+        <button onClick={newOrder}>Новый заказ</button>
+        <button onClick={stock} title="Посмотреть размеры и ячейки остатков">
+          Склад остатков
+        </button>
+        <button title="Сменить тему" aria-label="Сменить тему" onClick={toggle}>
+          {dark ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+      </header>
+      <section className="overview">
+        <div className="summaryHead">
+          <div>
+            <p>{s.completed ? 'Заказ завершён' : 'Заказ мастерской'}</p>
+            <h1>{s.name}</h1>
+          </div>
+          <div className="orderActions">
+            {!s.completed && (
+              <button className="primary" disabled={!count || !!calc.error} onClick={finish}>
+                Завершить заказ
+              </button>
+            )}
+            <button
+              disabled={!count || !!calc.error}
+              onClick={() => window.print()}
+              title="Напечатать сводку и карты всех заготовок"
+            >
+              <Printer size={16} />
+              Печать
+            </button>
+          </div>
+        </div>
+        <div className="overviewGrid">
+          <div>
+            <div className="totals">
+              {[
+                ['Деталей', s.parts.reduce((n, p) => n + (+p.q || 0), 0)],
+                ['Заготовок', count],
+                ['С возвратом', count ? (100 * (calc.actual?.eff || 0)).toFixed(1) + '%' : '—'],
+              ].map(([l, v]) => (
+                <div key={l}>
+                  <small>{l}</small>
+                  <strong>{v}</strong>
+                </div>
+              ))}
+            </div>
+            <section className="purchase">
+              <h2>Закупка материала</h2>
+              {calc.error ? (
+                <p role="alert">{calc.error}</p>
+              ) : (
+                <>
+                  <p>
+                    {s.material} · {purchase.w} × {purchase.h} × {s.kind === 'Кругляк' ? s.h : s.t}{' '}
+                    мм
+                  </p>
+                  <dl>
+                    <dt>Со склада {fromStock ? '· ' + s.source : ''}</dt>
+                    <dd>{fromStock} шт.</dd>
+                    <dt>К закупке</dt>
+                    <dd>{count - fromStock} шт.</dd>
+                  </dl>
+                </>
+              )}
+            </section>
+          </div>
+          <button
+            className="entry"
+            aria-label={
+              s.completed ? 'Карта завершённого заказа' : 'Расчет оптимального расположения'
+            }
+            onClick={open}
+            title="Выбрать заготовку, добавить детали или изменить карту"
+          >
+            {boards[0] && (
+              <Drawing s={{ ...s, w: boards[0].w, h: boards[0].h }} b={boards[0]} mini />
+            )}
+            <span>
+              {s.completed ? 'Просмотреть карты' : 'Расчет оптимального расположения'}{' '}
+              <ArrowUpRight size={18} />
+            </span>
+          </button>
+        </div>
+        <Economy s={s} calc={calc} edit={edit} />
+      </section>
+    </div>
+  )
+}

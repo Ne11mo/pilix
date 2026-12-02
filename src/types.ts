@@ -1,0 +1,97 @@
+export type Point = [number, number]
+export type Paths = Point[][]
+export type Dimensions = [number, number, number]
+export type Kind = 'Лист' | 'Доска' | 'Кругляк' | 'Профиль'
+export type Shape = 'Контур' | 'Круг' | 'Прямоугольник'
+export type NumericInput = number | string
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+export interface Part {
+  id: string
+  name: string
+  shape: Shape
+  w: NumericInput
+  h: NumericInput
+  q: NumericInput
+  rotate?: boolean
+  angle?: NumericInput | null
+  instanceAngles?: Record<number, number | null>
+  contour?: Paths
+  edges?: number
+  edgeMM?: number
+}
+export interface PlacedPart extends Rect {
+  id: string
+  uid: string
+  label: string
+  circle?: boolean
+  contour?: Paths
+  rotate?: boolean
+  turned?: boolean
+  angle?: number | null
+}
+export interface Board {
+  id: string
+  w: number
+  h: number
+  parts: PlacedPart[]
+  stock?: boolean
+  disc?: boolean
+  contour?: Paths | null
+  cuts: [number, number, number, number][]
+  signature: string
+  used: number
+}
+export interface Stock {
+  id: string
+  mat: string
+  kind: Kind
+  w: number
+  h: number
+  t: number
+  shape?: Shape
+  contour?: Paths
+  slot?: string
+  reserved?: boolean
+}
+export interface CalculationInput {
+  kind: Kind
+  material: string
+  w: NumericInput
+  h: NumericInput
+  t: NumericInput
+  k: NumericInput
+  m: NumericInput
+  parts: Part[]
+  inventory: Stock[]
+  purchase?: { w: number; h: number } | null
+  source?: string | null
+  positions?: Record<string, { signature: string; coords: Record<string, Pick<Rect, 'x' | 'y'>> }>
+  manualBase?: { key: string; boards: Board[] } | null
+  completed?: { boards: Board[]; at: string; returns: string[] }
+  minRemnant?: number
+  returnPercent?: number
+  price?: number
+}
+export interface Metrics {
+  count: number
+  credit: number
+  small: number
+  scrap: number
+  total: number
+  used: number
+  buy: number
+  loss: number
+  eff: number
+  cost: number
+  edgeMeters: number
+}
+export interface Calculation {
+  boards: Board[]
+  actual?: Metrics
+  error?: string
+}
