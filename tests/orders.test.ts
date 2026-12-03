@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sample } from '../src/model'
+import { layoutKey } from '../src/manualRotation'
+import type { Order, Stock } from '../src/types'
+import { sample, calculate } from '../src/model'
 import {
   checkedName,
   deleteOrder,
@@ -8,21 +10,35 @@ import {
   fresh,
   listOrders,
   nextOrderName,
+  readSession,
 } from '../src/session'
 
-const item = { id: 'О-1', mat: 'Фанера', w: 330, h: 240, t: 18, slot: 'А-1', kind: 'Лист' }
-const open = {
+const item: Stock = { id: 'О-1', mat: 'Фанера', w: 330, h: 240, t: 18, slot: 'А-1', kind: 'Лист' }
+const linked: Order = {
   ...sample,
   name: 'Стол',
   source: item.id,
   purchase: { w: 2400, h: 1200 },
-  positions: { changed: true },
-  manualBase: { boards: [] },
+  material: item.mat,
+  w: item.w,
+  h: item.h,
+  parts: [{ ...sample.parts[0], w: 120, h: 60, q: 1 }],
 }
-const archive = {
+const input = { ...linked, inventory: [item] }
+const boards = calculate(input)
+const [board] = boards
+const [part] = board.parts
+const open: Order = {
+  ...linked,
+  positions: {
+    [board.id]: { signature: board.signature, coords: { [part.uid]: { x: part.x, y: part.y } } },
+  },
+  manualBase: { key: layoutKey(input), boards },
+}
+const archive: Order = {
   ...open,
   name: 'Новый заказ',
-  completed: { boards: [{ id: item.id }], returns: [item.id] },
+  completed: { boards, at: '2026-01-01T00:00:00Z', returns: [item.id] },
 }
 const inventory = [item]
 const session = { ...open, name: 'Дом', projects: [open, archive], inventory }
@@ -60,7 +76,7 @@ test('Удаление последнего заказа сохраняет ск
   next = deleteOrder(next, next)
   assert.deepEqual(listOrders(next), [])
   assert.equal(next.inventory, inventory)
-  const saved = JSON.parse(JSON.stringify(next))
+  const saved = readSession(JSON.stringify(next))
   const created = fresh(saved, 'Новый заказ')
   assert.deepEqual(
     listOrders(created).map((order) => order.name),

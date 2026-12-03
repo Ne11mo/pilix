@@ -1,8 +1,21 @@
 import { Economy } from './Economy'
-import { stockArea } from './disc'
-import React from 'react'
+import type { Calculation, ShopState } from './types'
+import type { EconomyEdit } from './Economy'
 import { Layers3, Printer, ArrowUpRight, Sun, Moon } from 'lucide-react'
 import { Drawing } from './Map'
+interface DashboardProps {
+  s: ShopState
+  calc: Calculation
+  open: () => void
+  dark: boolean
+  toggle: () => void
+  stock: () => void
+  newOrder: () => void
+  finish: () => void
+  edit: EconomyEdit
+  orders: () => void
+  change?: (index: number) => void
+}
 export function Dashboard({
   s,
   calc,
@@ -10,17 +23,14 @@ export function Dashboard({
   dark,
   toggle,
   stock,
-  change,
   newOrder,
   finish,
   edit,
   orders,
-}) {
+}: DashboardProps) {
   const boards = calc.boards,
-    used = boards.reduce((n, b) => n + b.used, 0),
     count = boards.length,
     fromStock = boards.filter((b) => b.stock).length,
-    totalArea = boards.reduce((n, b) => n + stockArea(b), 0),
     purchase = (s.source && s.purchase) || s
   return (
     <div className="home">

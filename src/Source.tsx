@@ -1,4 +1,7 @@
-import { modeHint } from './stockModes'
+import type { Stock, Kind, NumericInput, ShopState } from './types'
+import { errorMessage } from './types'
+import { splitStockItem } from './editorGeometry'
+import { chooseBlank, modeHint } from './stockModes'
 import { Vector } from './Vector'
 import { outline, svgPath } from './contours'
 import { ShapeChoice } from './Receipt'
@@ -8,34 +11,52 @@ import { sample } from './model'
 import { Trash2 } from 'lucide-react'
 import React, { useState } from 'react'
 
-export function Source({ s, pick, save, close, manage, remove }) {
-  const [creating, setCreating] = useState(false)
-  const [original, setOriginal] = useState(null)
-  const [pending, setPending] = useState(null)
-  const [v, V] = useState(null)
+type StockDraft = Omit<Stock, 'id' | 'w' | 'h' | 't' | 'slot'> & {
+  id?: string
+  w: NumericInput
+  h: NumericInput
+  t: NumericInput
+  slot: string
+}
+interface SourceProps {
+  s: ShopState
+  pick: (item: Stock | null) => void
+  save: (item: Stock, original: Stock | null, extra?: Stock[]) => Promise<void>
+  close: () => void
+  manage: boolean
+  remove: (item: Stock) => Promise<void>
+  initialItem?: Stock
+}
+export function Source({ s, pick, save, close, manage, remove, initialItem }: SourceProps) {
+  function draftFor(item?: Stock | null, kind: Kind = 'Лист'): StockDraft {
+    if (item) return { ...item, slot: item.slot ?? '' }
+    const defaults = chooseBlank(s.emptyCatalog ? { ...sample, inventory: [] } : s, kind)
+    return {
+      kind,
+      mat: defaults.material,
+      w: defaults.w,
+      h: defaults.h,
+      t: defaults.t,
+      slot: '',
+    }
+  }
+  const [creating, setCreating] = useState(!!initialItem)
+  const [original, setOriginal] = useState<Stock | null>(initialItem ?? null)
+  const [pending, setPending] = useState<Stock | null>(null)
+  const [v, V] = useState<StockDraft>(() => draftFor(initialItem))
   const [err, E] = useState('')
-  const [drawing, Draw] = useState(false)
+  const [drawing, Draw] = useState(!!initialItem)
   const [saving, setSaving] = useState(false)
-  const shaped = ['Лист', 'Доска'].includes(v?.kind)
-  const circle = shaped && v?.shape === 'Круг'
-  function begin(item) {
-    const defaults = s.parts ? s : sample
+  const shaped = v.kind === 'Лист' || v.kind === 'Доска'
+  const circle = shaped && v.shape === 'Круг'
+  function begin(item: Stock | null) {
     setOriginal(item)
     setCreating(true)
     Draw(false)
     E('')
-    V(
-      item || {
-        kind: 'Лист',
-        mat: defaults.material,
-        w: defaults.w,
-        h: defaults.h,
-        t: defaults.t,
-        slot: '',
-      },
-    )
+    V(draftFor(item))
   }
-  async function submit(event) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (drawing || saving) return
     if (
@@ -50,32 +71,59 @@ export function Source({ s, pick, save, close, manage, remove }) {
     }
     setSaving(true)
     try {
-      await save(
-        {
-          ...v,
-          shape: shaped && v.contour ? 'Контур' : circle ? 'Круг' : 'Прямоугольник',
-          contour: shaped ? v.contour : null,
-          t: v.kind === 'Кругляк' ? +v.h : +v.t,
-          w: +v.w,
-          h: circle ? +v.w : +v.h,
-          id: v.id || 'О-' + crypto.randomUUID().slice(0, 8),
-        },
-        original,
-      )
+      const pieces = splitStockItem({
+        ...v,
+        shape: shaped && v.contour ? 'Контур' : circle ? 'Круг' : 'Прямоугольник',
+        contour: shaped ? v.contour : null,
+        t: v.kind === 'Кругляк' ? +v.h : +v.t,
+        w: +v.w,
+        h: circle ? +v.w : +v.h,
+        id: v.id || 'О-' + crypto.randomUUID().slice(0, 8),
+      })
+      await save(pieces[0], original, pieces.slice(1))
       setCreating(false)
       E('')
     } catch (reason) {
-      E(reason.message)
+      E(errorMessage(reason))
     } finally {
       setSaving(false)
     }
   }
-  const input = (k, label, type = 'text') => (
+  const input = (k: 'mat' | 'slot' | 'w' | 'h' | 't', label: string, type = 'text') => (
     <label>
       {label}
       <input type={type} value={v[k]} onChange={(event) => V({ ...v, [k]: event.target.value })} />
     </label>
   )
+  if (initialItem) {
+    return (
+      <>
+        <h2>Вырезать из остатка {initialItem.id}</h2>
+        <p>
+          {initialItem.mat} · {initialItem.w} × {initialItem.h} × {initialItem.t} мм · пропил {s.k}{' '}
+          мм
+        </p>
+        <Vector
+          initial={initialItem}
+          cutOnly
+          kerf={Number(s.k)}
+          cancel={close}
+          applyLabel="Сохранить вырез на складе"
+          apply={async (shape) => {
+            const pieces = splitStockItem({
+              ...initialItem,
+              shape: shape.shape,
+              contour: shape.contour,
+              w: shape.w,
+              h: shape.h,
+            })
+            await save(pieces[0], initialItem, pieces.slice(1))
+            close()
+          }}
+        />
+      </>
+    )
+  }
   if (pending) {
     const affected = listOrders(s).filter(
       (order) => !order.completed && order.source === pending.id,
@@ -127,7 +175,9 @@ export function Source({ s, pick, save, close, manage, remove }) {
             <select
               value={v.kind}
               onChange={(e) => {
-                V({ ...v, kind: e.target.value })
+                const kind = e.target.value as Kind
+                const draft = draftFor(original?.kind === kind ? original : null, kind)
+                V({ ...draft, id: v.id, mat: v.mat, slot: v.slot })
                 Draw(false)
               }}
             >
@@ -150,9 +200,9 @@ export function Source({ s, pick, save, close, manage, remove }) {
           )}
           {drawing && (
             <Vector
-              initial={v}
+              initial={circle ? { ...v, h: v.w } : v}
               apply={(shape) => {
-                V({ ...v, ...shape })
+                V({ ...v, w: shape.w, h: shape.h, contour: shape.contour, shape: shape.shape })
                 Draw(false)
               }}
               cancel={() => Draw(false)}
@@ -191,7 +241,7 @@ export function Source({ s, pick, save, close, manage, remove }) {
                 {item.reserved ? ' · резерв' : ''}
               </small>
             </button>
-            {manage && !item.reserved && (
+            {!item.reserved && (
               <button title="Изменить размеры, материал или ячейку" onClick={() => begin(item)}>
                 Изменить
               </button>

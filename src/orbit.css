@@ -1,0 +1,42 @@
+.orbitScene {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+.orbitScene .drawing {
+  flex: 1;
+  min-height: 0;
+}
+.orbitEdgeSelect {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--sub);
+  font-size: 12px;
+}
+.orbitEdgeSelect select {
+  width: auto;
+  max-width: 65%;
+  font-size: 12px;
+}
+.orbitDimension line {
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.orbitDimension .orbitWitness {
+  stroke: var(--sub);
+  stroke-width: 0.8;
+}
+.orbitDimension text {
+  fill: var(--ink);
+  stroke: var(--canvas);
+  paint-order: stroke;
+  stroke-linejoin: round;
+  font-family: var(--mono);
+  font-weight: 650;
+}

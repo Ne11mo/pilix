@@ -1,6 +1,9 @@
+import type { Board, CalculationInput, NumericInput, Paths, Point, Rect, Stock } from './types'
+import { errorMessage } from './types'
+import type { ReceiptPiece } from './editorGeometry'
 import { Vector } from './Vector'
 import { useAreaSelection, AreaOverlay, AreaControls } from './AreaSelection'
-import { scoreBoard, remnants, normalized, svgPath, outline } from './contours'
+import { area, combine, scoreBoard, remnants, normalized, svgPath, outline } from './contours'
 import { editReceiptSelection } from './editorGeometry'
 import React, { useRef, useState, useMemo, useEffect } from 'react'
 import { Circle, RectangleHorizontal, Scissors } from 'lucide-react'
@@ -8,16 +11,24 @@ import { Drawing } from './Map'
 import { fits } from './geometry'
 import { bar } from './model'
 
-const mm = (v) =>
+const mm = (v: number) =>
   Number(v).toLocaleString('ru-RU', { useGrouping: false, maximumFractionDigits: 2 })
 
-export function ShapeChoice({ circle, onChange }) {
+export function ShapeChoice({
+  circle,
+  onChange,
+}: {
+  circle: boolean
+  onChange: (value: boolean) => void
+}) {
   return (
     <div className="seg" aria-label="Форма остатка">
-      {[
-        [false, RectangleHorizontal, 'Прямоугольник'],
-        [true, Circle, 'Круг'],
-      ].map(([value, Icon, text]) => (
+      {(
+        [
+          [false, RectangleHorizontal, 'Прямоугольник'],
+          [true, Circle, 'Круг'],
+        ] as const
+      ).map(([value, Icon, text]) => (
         <button
           type="button"
           key={text}
@@ -31,9 +42,17 @@ export function ShapeChoice({ circle, onChange }) {
     </div>
   )
 }
-export function Receipt({ s, boards, commit, close }) {
+type Draft = Record<keyof Rect, NumericInput> & { board: number; circle: boolean }
+type PreviewPiece = Rect & { contour?: Paths; circle?: boolean; uid?: string }
+interface ReceiptProps {
+  s: CalculationInput
+  boards: Board[]
+  commit: (returns: Stock[]) => Promise<void>
+  close: () => void
+}
+export function Receipt({ s, boards, commit, close }: ReceiptProps) {
   const [index, I] = useState(0),
-    [list, L] = useState(() =>
+    [list, L] = useState<ReceiptPiece[]>(() =>
       boards.flatMap((b, i) =>
         scoreBoard(s, b).selected.map((r) => ({
           ...normalized(r),
@@ -42,46 +61,46 @@ export function Receipt({ s, boards, commit, close }) {
         })),
       ),
     ),
-    [draft, D] = useState(null),
+    [draft, D] = useState<Draft | null>(null),
     [err, E] = useState(''),
     [slot, Slot] = useState(''),
     [saving, Save] = useState(false)
   const [vector, VectorMode] = useState(false),
-    [previous, Previous] = useState(null)
-  function updateList(next) {
+    [previous, Previous] = useState<ReceiptPiece[] | null>(null)
+  function updateList(next: ReceiptPiece[]) {
     Previous(list)
     L(next)
   }
   const cut = useAreaSelection(),
     [exclude, Exclude] = useState(false)
   const [zoom, Z] = useState(1),
-    [center, C] = useState(null),
+    [center, C] = useState<Point | null>(null),
     [hand, Hand] = useState(false),
-    pan = useRef(null)
+    pan = useRef<{ x: number; y: number; mid: Point; scale: number } | null>(null)
 
   const b = boards[index],
     long = bar(s),
     view = { ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour },
-    svg = useRef()
+    svg = useRef<SVGSVGElement>(null)
   const pad = Math.max(b.w, b.h) * 0.07,
-    mid = center || [b.w / 2, b.h / 2],
+    mid: Point = center || [b.w / 2, b.h / 2],
     vw = (b.w + 2 * pad) / zoom,
     vh = (b.h + 2 * pad) / zoom
-  const camera = [mid[0] - vw / 2, mid[1] - vh / 2, vw, vh]
+  const camera: [number, number, number, number] = [mid[0] - vw / 2, mid[1] - vh / 2, vw, vh]
   const material = useMemo(() => remnants(s, b), [s, b])
-  function toPoint(e) {
+  function toPoint(e: { clientX: number; clientY: number }): Point {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      svg.current.getScreenCTM().inverse(),
+      svg.current!.getScreenCTM()!.inverse(),
     )
     return [p.x, p.y]
   }
-  function changeZoom(next, p = mid) {
+  function changeZoom(next: number, p = mid) {
     const z = Math.max(1, Math.min(16, next))
-    C(z === 1 ? null : p.map((n, i) => n + ((mid[i] - n) * zoom) / z))
+    C(z === 1 ? null : [p[0] + ((mid[0] - p[0]) * zoom) / z, p[1] + ((mid[1] - p[1]) * zoom) / z])
     Z(z)
   }
-  const mapElement = useRef(null),
-    wheelAction = useRef(null)
+  const mapElement = useRef<HTMLDivElement>(null),
+    wheelAction = useRef<((e: WheelEvent) => void) | null>(null)
   wheelAction.current = (e) => {
     e.preventDefault()
     changeZoom(zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), toPoint(e))
@@ -89,28 +108,28 @@ export function Receipt({ s, boards, commit, close }) {
   useEffect(() => {
     const node = mapElement.current
     if (!node) return
-    const wheel = (e) => wheelAction.current(e)
+    const wheel = (e: WheelEvent) => wheelAction.current?.(e)
     node.addEventListener('wheel', wheel, { passive: false })
     return () => node.removeEventListener('wheel', wheel)
   }, [vector])
-  function panStart(e) {
+  function panStart(e: React.PointerEvent<HTMLDivElement>) {
     if (!hand) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    pan.current = { x: e.clientX, y: e.clientY, mid, scale: svg.current.getScreenCTM().a }
+    pan.current = { x: e.clientX, y: e.clientY, mid, scale: svg.current!.getScreenCTM()!.a }
   }
-  function panMove(e) {
+  function panMove(e: React.PointerEvent<HTMLDivElement>) {
     const d = pan.current
     if (d) C([d.mid[0] - (e.clientX - d.x) / d.scale, d.mid[1] - (e.clientY - d.y) / d.scale])
   }
-  function customArea(region) {
+  function customArea(region: Paths) {
     try {
       const next = editReceiptSelection(
         material,
         list,
         index,
         region,
-        exclude ? 'remove' : 'keep',
+        vector ? 'replace' : exclude ? 'remove' : 'keep',
         +s.k,
       )
       updateList(next)
@@ -118,10 +137,10 @@ export function Receipt({ s, boards, commit, close }) {
       VectorMode(false)
       E('')
     } catch (error) {
-      E(error.message)
+      E(errorMessage(error))
     }
   }
-  function startDrawing(remove) {
+  function startDrawing(remove: boolean) {
     Exclude(remove)
     Hand(false)
     cut.start()
@@ -139,39 +158,43 @@ export function Receipt({ s, boards, commit, close }) {
     })
     E('')
   }
-  function readDraft() {
-    if (!draft) return null
-    const p = { ...draft }
-    for (const k of ['x', 'y', 'w', 'h']) p[k] = Number(p[k])
-    if (p.circle) p.h = p.w
-    return p
+  const draftFields: [keyof Rect, string][] = [['x', 'X']]
+  if (!long) draftFields.push(['y', 'Y'])
+  draftFields.push(['w', draft?.circle ? 'Диаметр' : 'Длина'])
+  if (!long && !draft?.circle) draftFields.push(['h', 'Ширина'])
+  const candidate = draft && {
+    ...draft,
+    x: +draft.x,
+    y: +draft.y,
+    w: +draft.w,
+    h: draft.circle ? +draft.w : +draft.h,
   }
-  const candidate = readDraft(),
-    occupied = [...b.parts, ...list.filter((r) => r.board === index)]
+  const selected = list.filter((piece) => piece.board === index)
   const valid =
     candidate &&
-    ['x', 'y', 'w', ...(candidate.circle ? [] : ['h'])].every(
-      (k) => draft[k] !== '' && Number.isFinite(candidate[k]),
-    ) &&
+    draft &&
+    draftFields.every(([key]) => draft[key] !== '' && Number.isFinite(candidate[key])) &&
     candidate.w > 0 &&
     candidate.h > 0 &&
-    fits(view, candidate, occupied)
+    fits(view, candidate, selected) &&
+    area(combine(outline(candidate), material.flat(), 'difference')) < 0.001
   function add() {
-    if (!valid) return E('Фигура должна целиком помещаться в свободном материале с учётом пропила.')
+    if (!valid || !candidate)
+      return E('Фигура должна целиком помещаться в свободном материале с учётом пропила.')
     updateList([...list, { ...candidate, uid: crypto.randomUUID() }])
     D(null)
     E('')
   }
-  function draw(e) {
+  function draw(e: React.MouseEvent<HTMLDivElement>) {
     if (hand || cut.active) return
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      svg.current.getScreenCTM().inverse(),
+      svg.current!.getScreenCTM()!.inverse(),
     )
-    if (!draft) {
-      const node = svg.current.createSVGPoint()
+    if (!draft || !candidate) {
+      const node = svg.current!.createSVGPoint()
       node.x = pt.x
       node.y = pt.y
-      function contains(paths) {
+      function contains(paths: Paths) {
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
         path.setAttribute('d', svgPath(paths))
         path.setAttribute('fill-rule', 'evenodd')
@@ -200,13 +223,13 @@ export function Receipt({ s, boards, commit, close }) {
       y: long ? 0 : Math.round(pt.y - candidate.h / 2),
     })
   }
-  function renderSelection(p, active) {
+  function renderSelection(p: PreviewPiece, active: boolean) {
     const a = {
       fill: active ? '#ffd188' : '#80b6ee',
       fillOpacity: 0.72,
       stroke: active && !valid ? '#b73822' : '#215580',
       strokeWidth: 2,
-      vectorEffect: 'non-scaling-stroke',
+      vectorEffect: 'non-scaling-stroke' as const,
     }
     return p.contour ? (
       <path key={p.uid || 'draft'} d={svgPath(outline(p))} fillRule="evenodd" {...a} />
@@ -247,7 +270,7 @@ export function Receipt({ s, boards, commit, close }) {
         })),
       )
     } catch (ex) {
-      E(ex.message)
+      E(errorMessage(ex))
       Save(false)
     }
   }
@@ -279,6 +302,8 @@ export function Receipt({ s, boards, commit, close }) {
       {vector ? (
         <Vector
           boardView={{ ...b, available: material }}
+          initialPaths={selected.length ? selected.flatMap(outline) : material.flat()}
+          kerf={Number(s.k)}
           cancel={() => VectorMode(false)}
           applyLabel="Принять векторную область"
           apply={(shape) => customArea(outline(shape))}
@@ -386,18 +411,10 @@ export function Receipt({ s, boards, commit, close }) {
                 верхнего угла.
               </p>
               {!long && (
-                <ShapeChoice
-                  circle={draft.circle}
-                  onChange={(circle) => D({ ...draft, circle, contour: null })}
-                />
+                <ShapeChoice circle={draft.circle} onChange={(circle) => D({ ...draft, circle })} />
               )}
               <div className="dimensions">
-                {[
-                  ['x', 'X'],
-                  ...(long ? [] : [['y', 'Y']]),
-                  ['w', draft.circle ? 'Диаметр' : 'Длина'],
-                  ...(draft.circle || long ? [] : [['h', 'Ширина']]),
-                ].map(([k, label]) => (
+                {draftFields.map(([k, label]) => (
                   <label key={k}>
                     {label}, мм
                     <input

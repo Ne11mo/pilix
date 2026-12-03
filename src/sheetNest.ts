@@ -1,4 +1,4 @@
-import type { CalculationInput, Rect } from './types'
+import type { Board, CalculationInput, Rect } from './types'
 export type NestRow = { name: string; w: number; h: number; q: number; grain: boolean }
 type Dimensions = { w: number | string; h: number | string }
 type Block = Rect & {
@@ -15,7 +15,7 @@ interface LayoutSheet {
   w: number
   h: number
   parts: Block[]
-  cuts: number[][]
+  cuts: Board['cuts']
   free: Rect[]
   right: number
   bottom: number
@@ -115,10 +115,14 @@ export function compactSheets(
       { x, y } = r
     const side = { x: x + w + k, y, w: r.w - w - k, h: vertical ? r.h : h }
     const below = { x, y: y + h + k, w: vertical ? w : r.w, h: r.h - h - k }
-    const end = w < r.w ? [x + w, y, x + w, y + (vertical ? r.h : h)] : null
-    const cross = h < r.h ? [x, y + h, x + (vertical ? w : r.w), y + h] : null
+    const end: Board['cuts'][number] | null =
+      w < r.w ? [x + w, y, x + w, y + (vertical ? r.h : h)] : null
+    const cross: Board['cuts'][number] | null =
+      h < r.h ? [x, y + h, x + (vertical ? w : r.w), y + h] : null
     board.cuts.push(
-      ...(vertical ? [end, cross] : [cross, end]).filter((cut): cut is number[] => cut !== null),
+      ...(vertical ? [end, cross] : [cross, end]).filter(
+        (cut): cut is Board['cuts'][number] => cut !== null,
+      ),
     )
     board.free.splice(index, 1, ...[side, below].filter((q) => q.w > 0 && q.h > 0))
     board.parts.push({

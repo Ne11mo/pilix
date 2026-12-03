@@ -1,8 +1,9 @@
+import type { Board, Part, PlacedPart, Point } from './types'
 import { outline } from './contours'
 
-export function edgeRuns(p, spec) {
-  if (!spec || !(+spec.edgeMM > 0 || (spec.edgeMM == null && spec.edges))) return []
-  const runs = []
+export function edgeRuns(p: PlacedPart, spec?: Part) {
+  if (!spec || !(Number(spec.edgeMM) > 0 || (spec.edgeMM == null && spec.edges))) return []
+  const runs: [Point, Point][] = []
   for (const r of outline(p))
     for (let i = 0; i < r.length; i++) {
       if (
@@ -17,7 +18,7 @@ export function edgeRuns(p, spec) {
     }
   return runs
 }
-export function edgeLength(boards, specs) {
+export function edgeLength(boards: Board[], specs: Part[]) {
   const rows = new Map(specs.map((p) => [p.id, p]))
   let mm = 0
   for (const b of boards)

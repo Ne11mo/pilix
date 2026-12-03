@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import type { ShopState, Stock } from '../src/types'
 import { sample, calculate } from '../src/model'
 import { fresh, finishOrder } from '../src/session'
 import { fits } from '../src/geometry'
 const draft = { ...sample, projects: [], inventory: [] }
 const first = calculate(draft)
-const disc = {
+const disc: Stock = {
   id: 'return-1',
   kind: 'Лист',
   shape: 'Круг',
@@ -19,7 +20,7 @@ assert.ok(!fits(draft, { x: 30, y: 30, w: 180, h: 180, circle: true }, first[0].
 const archive = finishOrder(draft, first, [disc])
 assert.equal(archive.inventory.length, 1)
 assert.throws(() => finishOrder(archive, first, [disc]))
-const next = {
+const next: ShopState = {
   ...fresh(archive, 'Следующий'),
   source: disc.id,
   w: 180,
@@ -45,10 +46,20 @@ assert.equal(reset[0].parts[0].y, p.y)
 const end = finishOrder(next, boards, [])
 assert.equal(end.inventory.length, 0)
 assert.equal(end.projects.length, 1)
-assert.equal(end.projects[0].completed.returns[0], disc.id)
+assert.equal(end.projects[0].completed?.returns[0], disc.id)
 const rectangular = calculate({
   ...next,
-  parts: [{ ...p, id: 'square', name: 'Квадрат', w: 150, h: 150, q: 1, shape: 'Прямоугольник' }],
+  parts: [
+    {
+      ...next.parts[0],
+      id: 'square',
+      name: 'Квадрат',
+      w: 150,
+      h: 150,
+      q: 1,
+      shape: 'Прямоугольник',
+    },
+  ],
 })
 assert.ok(rectangular.every((b) => !b.stock))
 console.log(

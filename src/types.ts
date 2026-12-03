@@ -4,6 +4,7 @@ export type Dimensions = [number, number, number]
 export type Kind = 'Лист' | 'Доска' | 'Кругляк' | 'Профиль'
 export type Shape = 'Контур' | 'Круг' | 'Прямоугольник'
 export type NumericInput = number | string
+export type Format = [NumericInput, NumericInput, NumericInput]
 export interface Rect {
   x: number
   y: number
@@ -29,7 +30,7 @@ export interface PlacedPart extends Rect {
   uid: string
   label: string
   circle?: boolean
-  contour?: Paths
+  contour?: Paths | null
   rotate?: boolean
   turned?: boolean
   angle?: number | null
@@ -45,6 +46,9 @@ export interface Board {
   cuts: [number, number, number, number][]
   signature: string
   used: number
+  free: Rect[]
+  fill?: number
+  changed?: boolean
 }
 export interface Stock {
   id: string
@@ -54,7 +58,7 @@ export interface Stock {
   h: number
   t: number
   shape?: Shape
-  contour?: Paths
+  contour?: Paths | null
   slot?: string
   reserved?: boolean
 }
@@ -94,4 +98,17 @@ export interface Calculation {
   boards: Board[]
   actual?: Metrics
   error?: string
+}
+
+export interface Order extends Omit<CalculationInput, 'inventory'> {
+  name: string
+  blankFormats?: Partial<Record<Kind, Format>>
+}
+export interface ShopState extends Order {
+  inventory: Stock[]
+  projects: Order[]
+  emptyCatalog?: true
+}
+export function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason)
 }

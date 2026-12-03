@@ -1,3 +1,6 @@
+import type { Board, CalculationInput, Format, Order, Part } from './types'
+import type { LayoutBoard } from './geometry'
+import type { NestOptions } from './contourNest'
 import { estimate } from './sheetPacking'
 import { remnants, fragmentation, minSize } from './contours'
 import { triangleKey } from './trianglePairs'
@@ -7,7 +10,7 @@ import { fillDisc } from './disc'
 import { refine, applyPositions } from './geometry'
 import { barNest } from './barNest'
 import { compactSheets, clusterExtent } from './sheetNest'
-export const sample = {
+export const sample: Order = {
   name: 'Комплект полок',
   material: 'ЛДСП · Дуб',
   kind: 'Лист',
@@ -16,11 +19,13 @@ export const sample = {
   t: 18,
   k: 3,
   m: 8,
-  parts: [
-    ['Боковина', 920, 360, 2],
-    ['Полка', 650, 280, 3],
-    ['Перемычка', 420, 180, 2],
-  ].map(([name, w, h, q], i) => ({
+  parts: (
+    [
+      ['Боковина', 920, 360, 2],
+      ['Полка', 650, 280, 3],
+      ['Перемычка', 420, 180, 2],
+    ] as [string, number, number, number][]
+  ).map(([name, w, h, q], i) => ({
     id: 'p' + i,
     name,
     w,
@@ -31,9 +36,13 @@ export const sample = {
     edges: 0,
   })),
 }
-export const bar = (s) => ['Кругляк', 'Профиль'].includes(s.kind)
-export const dims = (s) => [s.w, s.h, s.kind === 'Кругляк' ? s.h : s.t]
-export const blank = () => ({
+export const bar = (s: Pick<CalculationInput, 'kind'>) => ['Кругляк', 'Профиль'].includes(s.kind)
+export const dims = (s: Pick<CalculationInput, 'w' | 'h' | 't' | 'kind'>): Format => [
+  s.w,
+  s.h,
+  s.kind === 'Кругляк' ? s.h : s.t,
+]
+export const blank = (): Part => ({
   id: crypto.randomUUID(),
   name: 'Деталь',
   w: 300,
@@ -43,15 +52,16 @@ export const blank = () => ({
   rotate: true,
   edges: 0,
 })
-function attemptLayout(fn) {
+function attemptLayout(fn: () => Board[]) {
   try {
     return fn()
   } catch (error) {
-    if (error.message.startsWith('Не помещается на заготовку:')) return null
+    if (error instanceof Error && error.message.startsWith('Не помещается на заготовку:'))
+      return null
     throw error
   }
 }
-function restoresPositions(s, boards) {
+function restoresPositions(s: CalculationInput, boards: Board[]) {
   const stored = Object.entries(s.positions || {})
   return (
     stored.length > 0 &&
@@ -60,7 +70,7 @@ function restoresPositions(s, boards) {
     )
   )
 }
-export function calculate(s, baseline = false) {
+export function calculate(s: CalculationInput, baseline = false): Board[] {
   if (!baseline && s.manualBase?.key === layoutKey(s))
     return s.manualBase.boards.map((b) =>
       applyPositions({ ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour }, { ...b }),
@@ -117,17 +127,17 @@ export function calculate(s, baseline = false) {
       s.inventory?.find((i) => i.id === s.source)?.contour)
   if (shaped) {
     if (baseline) return contourNest(s, false)
-    let best = null,
-      bestRank = null
-    const seenTriangles = new Set()
+    let best: Board[] | null = null,
+      bestRank: { purchase: number; count: number; shape: number } | null = null
+    const seenTriangles = new Set<string>()
     const hasPairs = s.parts.some((p) => {
       const key = p.shape === 'Контур' && triangleKey(p)
       if (!key) return false
-      if (p.q >= 2 || seenTriangles.has(key)) return true
+      if (+p.q >= 2 || seenTriangles.has(key)) return true
       seenTriangles.add(key)
       return false
     })
-    const trials =
+    const trials: (NestOptions & { order: number })[] =
       s.parts.length === 1 ? [{ order: 2 }] : [{ order: 1 }, { order: 2 }, { order: 0 }]
     if (hasPairs) trials.unshift({ order: 2, pairTriangles: true })
     trials.push({ order: 2, nominalOnly: true }, { order: 2, fragmentAware: true })
@@ -143,10 +153,11 @@ export function calculate(s, baseline = false) {
         0,
       )
       const rank = { purchase, count: trial.length, shape: extent + 2 * split }
-      const orderByStock =
-        bestRank && (rank.purchase - bestRank.purchase || rank.count - bestRank.count)
+      const orderByStock = bestRank
+        ? rank.purchase - bestRank.purchase || rank.count - bestRank.count
+        : 0
       if (bestRank && orderByStock > 0) continue
-      if (bestRank && orderByStock === 0) {
+      if (best && bestRank && orderByStock === 0) {
         if (rank.shape > bestRank.shape + 0.1) continue
         if (Math.abs(rank.shape - bestRank.shape) <= 0.1 && !cheaper(s, trial, best)) continue
       }
@@ -168,8 +179,8 @@ export function calculate(s, baseline = false) {
     s.source && !disc
       ? [{ id: s.source, mat: s.material, t: T, w: W - 2 * m, h: bar(s) ? H : H - 2 * m }]
       : []
-  function layout(pattern) {
-    const boards = new Map()
+  function layout(pattern: number): LayoutBoard[] {
+    const boards = new Map<string, Omit<LayoutBoard, 'id' | 'free'> & { used: number }>()
     const result = estimate(
       disc ? disc.rest : parts,
       stock,
@@ -184,15 +195,19 @@ export function calculate(s, baseline = false) {
             w: b.w + 2 * m,
             h: b.h + (bar(s) ? 0 : 2 * m),
           })
-        const row = s.parts.find((r) => r.id === p.name),
+        const row = s.parts.find((r) => r.id === p.name)!,
           circle = !bar(s) && row.shape === 'Круг',
-          board = boards.get(b.id)
+          board = boards.get(b.id)!
         const x = p.x + m,
           y = p.y + (bar(s) ? 0 : m),
           vertical = pattern === 4
-        const right = p.w < r.w ? [x + p.w, y, x + p.w, y + (vertical ? r.h : p.h)] : null
-        const bottom = p.h < r.h ? [x, y + p.h, x + (vertical ? p.w : r.w), y + p.h] : null
-        board.cuts.push(...(vertical ? [right, bottom] : [bottom, right]).filter(Boolean))
+        const right: Board['cuts'][number] | null =
+          p.w < r.w ? [x + p.w, y, x + p.w, y + (vertical ? r.h : p.h)] : null
+        const bottom: Board['cuts'][number] | null =
+          p.h < r.h ? [x, y + p.h, x + (vertical ? p.w : r.w), y + p.h] : null
+        board.cuts.push(
+          ...(vertical ? [right, bottom] : [bottom, right]).filter((cut) => cut !== null),
+        )
         board.parts.push({
           ...p,
           id: row.id,
@@ -208,9 +223,9 @@ export function calculate(s, baseline = false) {
     )
     if (result.missing.length)
       throw Error(
-        'Не помещается на заготовку: ' + s.parts.find((p) => p.id === result.missing[0]).name,
+        'Не помещается на заготовку: ' + s.parts.find((p) => p.id === result.missing[0])!.name,
       )
-    const resultBoards = [...boards].map(([id, b]) => ({
+    const resultBoards: LayoutBoard[] = [...boards].map(([id, b]) => ({
       ...b,
       id,
       fill: b.used / (W * H),
@@ -251,7 +266,7 @@ export function calculate(s, baseline = false) {
   const ordinary = refine(s, layout(0), false)
   if (cheaper(s, ordinary, best)) best = ordinary
   if (!disc && s.parts.every((p) => p.shape !== 'Круг') && !restoresPositions(s, best)) {
-    const rank = (bs) => [
+    const rank = (bs: Board[]) => [
       bs.filter((b) => !b.stock).length,
       bs.length,
       bs.reduce((n, b) => n + clusterExtent(b.parts, m), 0),

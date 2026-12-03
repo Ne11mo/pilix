@@ -1,4 +1,4 @@
-import type { CalculationInput, Rect } from './types'
+import type { Board, CalculationInput, Rect } from './types'
 import type { NestRow } from './sheetNest'
 type Unit = { id: string; label: string; w: number; span: number }
 type Blank = { w: number; stock: boolean; left: number }
@@ -156,7 +156,7 @@ export function barNest(s: CalculationInput, rows: NestRow[]) {
   return best.map((bin) => {
     let x = m
     const h = +s.h,
-      cuts: number[][] = [],
+      cuts: Board['cuts'] = [],
       free: Rect[] = []
     const parts = bin.units.map(({ id, label, w }) => {
       const part = { id, name: id, label, x, y: 0, w, h, circle: false, grain: true, rotate: false }

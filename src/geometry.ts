@@ -1,8 +1,20 @@
+import type { Board, CalculationInput, Paths, PlacedPart, Rect } from './types'
 import { layoutRegions } from './sheetPacking'
 import { outline, combine, area, grow, usableBoundary } from './contours'
 import { insideDisc, stockArea } from './disc'
+type Candidate = Rect & Pick<PlacedPart, 'circle' | 'contour' | 'turned'> & { uid?: string }
+type LayoutSettings = Pick<CalculationInput, 'w' | 'h' | 'kind' | 'k' | 'm'> & {
+  disc?: boolean
+  boundary?: Paths | null
+}
+export type UnnumberedPart = Omit<PlacedPart, 'uid'> & { uid?: string }
+export type LayoutBoard = Omit<Board, 'signature' | 'used' | 'parts'> & {
+  parts: UnnumberedPart[]
+  used?: number
+}
+
 // Distances are measured between the finished contours, in millimetres.
-export function separated(a, b, k) {
+export function separated(a: Candidate, b: Candidate, k: number): boolean {
   if (!a.circle && !b.circle)
     return (
       a.x + a.w + k <= b.x || b.x + b.w + k <= a.x || a.y + a.h + k <= b.y || b.y + b.h + k <= a.y
@@ -16,7 +28,7 @@ export function separated(a, b, k) {
     dy = Math.max(b.y - cy, 0, cy - b.y - b.h)
   return Math.hypot(dx, dy) + 1e-7 >= a.w / 2 + k
 }
-export function fits(s, p, others) {
+export function fits(s: LayoutSettings, p: Candidate, others: Candidate[]) {
   if (s.boundary || p.contour || others.some((q) => q.contour)) {
     const shape = outline(p),
       inside = usableBoundary(s, { ...s, contour: s.boundary })
@@ -30,15 +42,15 @@ export function fits(s, p, others) {
   const m = +s.m,
     edge = ['Профиль', 'Кругляк'].includes(s.kind) ? 0 : m
   return (
-    (!s.disc || insideDisc(s.w, p, m)) &&
+    (!s.disc || insideDisc(+s.w, p, m)) &&
     p.x >= m &&
     p.y >= edge &&
-    p.x + p.w <= s.w - m &&
-    p.y + p.h <= s.h - edge &&
+    p.x + p.w <= +s.w - m &&
+    p.y + p.h <= +s.h - edge &&
     others.every((q) => (p.uid != null && q.uid === p.uid) || separated(p, q, +s.k))
   )
 }
-function strips(p) {
+function strips(p: Candidate): Rect[] {
   if (!p.circle) return [p]
   const r = p.w / 2,
     n = 16,
@@ -49,18 +61,22 @@ function strips(p) {
     return { x: p.x + i * dx, y: p.y + r - dy, w: dx, h: dy * 2 }
   })
 }
-export function regions(s, parts) {
+export function regions(s: LayoutSettings, parts: Candidate[]) {
   const m = +s.m,
     my = ['Профиль', 'Кругляк'].includes(s.kind) ? 0 : m
   const pieces = parts.flatMap(strips).map((p) => ({ ...p, x: p.x - m, y: p.y - my }))
-  return layoutRegions({ w: s.w - 2 * m, h: s.h - 2 * my, pieces }, +s.k).map((r) => ({
+  return layoutRegions({ w: +s.w - 2 * m, h: +s.h - 2 * my, pieces }, +s.k).map((r) => ({
     ...r,
     x: r.x + m,
     y: r.y + my,
   }))
 }
-function cornerFit(s, p, board) {
-  const spec = s.parts.find((r) => r.id === p.id),
+function cornerFit(
+  s: LayoutSettings & Pick<CalculationInput, 'parts'>,
+  p: PlacedPart,
+  board: Pick<Board, 'parts'>,
+) {
+  const spec = s.parts.find((r) => r.id === p.id)!,
     kerf = +s.k
   const orientations = [[p.w, p.h]]
   if (spec.rotate && p.w !== p.h) orientations.push([p.h, p.w])
@@ -86,14 +102,16 @@ function cornerFit(s, p, board) {
     }
   }
 }
-export function refine(s, boards, improve = true) {
-  const counts = new Map()
-  for (const board of boards)
-    for (const p of board.parts) {
+export function refine(s: CalculationInput, layouts: LayoutBoard[], improve = true): Board[] {
+  const counts = new Map<string, number>()
+  const boards = layouts.map((board): Omit<Board, 'signature' | 'used'> => {
+    const parts = board.parts.map((p) => {
       const n = counts.get(p.id) || 0
-      p.uid = p.id + '/' + n
       counts.set(p.id, n + 1)
-    }
+      return Object.assign(p, { uid: p.id + '/' + n })
+    })
+    return Object.assign(board, { parts })
+  })
   const mixed = boards.some((b) => b.parts.some((p) => p.circle))
   if (mixed && improve) {
     for (let i = 0; i < boards.length; i++) {
@@ -118,18 +136,17 @@ export function refine(s, boards, improve = true) {
     .filter((b) => b.parts.length)
     .map((b) => {
       const original = b.parts.map((p) => [p.uid, p.x, p.y, p.w, p.h, p.circle])
-      b.signature = JSON.stringify([s.w, s.h, s.m, s.k, original])
+      const signature = JSON.stringify([s.w, s.h, s.m, s.k, original])
       if (b.changed || b.parts.some((p) => p.circle)) {
         b.free = b.disc ? [] : regions({ ...s, w: b.w, h: b.h }, b.parts)
         b.cuts = []
       }
-      b.used = b.parts.reduce((n, p) => n + p.w * p.h * (p.circle ? Math.PI / 4 : 1), 0)
-      b.fill = b.used / stockArea(b)
-      return b
+      const used = b.parts.reduce((n, p) => n + p.w * p.h * (p.circle ? Math.PI / 4 : 1), 0)
+      return Object.assign(b, { signature, used, fill: used / stockArea(b) })
     })
 }
 
-export function applyPositions(s, b) {
+export function applyPositions(s: LayoutSettings & Pick<CalculationInput, 'positions'>, b: Board) {
   const offsets = s.positions?.[b.id]
   if (offsets?.signature === b.signature) {
     const next = b.parts.map((p) => ({ ...p, ...offsets.coords[p.uid] }))

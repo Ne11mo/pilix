@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Paths } from '../src/types'
 import { area, box, combine, normalized, outline } from '../src/contours'
-import { parseExactAngle, sliderAngle, editReceiptSelection } from '../src/editorGeometry'
+import {
+  parseExactAngle,
+  sliderAngle,
+  editReceiptSelection,
+  splitStockItem,
+} from '../src/editorGeometry'
 const rectangle = box(0, 0, 100, 100)
-const shape = (paths, board = 0) => ({ ...normalized(paths), board, uid: crypto.randomUUID() })
+const shape = (paths: Paths, board = 0) => ({
+  ...normalized(paths),
+  board,
+  uid: crypto.randomUUID(),
+})
 
 test('decimal degree input supports signs, decimal comma and intermediate typing', () => {
   assert.equal(parseExactAngle('-22,75'), -22.75)
@@ -17,7 +27,7 @@ test('decimal degree input supports signs, decimal comma and intermediate typing
 
 test('cutting a triangular internal hole preserves stock and other boards', () => {
   const other = shape(rectangle, 1)
-  const triangle = [
+  const triangle: Paths = [
     [
       [20, 20],
       [60, 20],
@@ -38,7 +48,8 @@ test('cutting a triangular internal hole preserves stock and other boards', () =
     other,
   )
   const cut = result.find((p) => p.board === 0)
-  assert.equal(cut.contour.length, 2)
+  assert.ok(cut)
+  assert.equal(cut.contour?.length, 2)
   assert.equal(area(outline(cut)), 9200)
 })
 
@@ -64,5 +75,44 @@ test('kept region clips to usable material, a prior cut and neighboring return c
   assert.equal(result[1].x, 5)
   assert.equal(result[1].w, 43)
   assert.equal(area(outline(result[1])), 3770)
-  assert.equal(result[1].contour.length, 2)
+  assert.equal(result[1].contour?.length, 2)
+})
+
+test('warehouse through-cut keeps the original ID on the largest piece, with its hole', () => {
+  const shape = combine(
+    box(0, 0, 500, 300),
+    [...box(100, -10, 20, 320), ...box(200, 100, 30, 30)],
+    'difference',
+  )
+  const item = {
+    id: 'custom',
+    kind: 'Лист' as const,
+    mat: 'Дуб',
+    t: 18,
+    slot: 'А',
+    shape: 'Контур' as const,
+    ...normalized(shape),
+  }
+  const pieces = splitStockItem(item)
+  assert.equal(pieces.length, 2)
+  assert.equal(pieces[0].id, 'custom')
+  assert.notEqual(pieces[1].id, pieces[0].id)
+  assert.equal(pieces[0].w, 380)
+  assert.equal(pieces[1].w, 100)
+  assert.equal(pieces[0].contour?.length, 2)
+  assert.equal(area(outline(pieces[0])), 380 * 300 - 900)
+  assert.equal(pieces[1].slot, 'А')
+})
+
+test('vector editing replaces every old selection on this board and clips to available material', () => {
+  const other = shape(rectangle, 1)
+  const selected = [shape(box(0, 0, 20, 20)), shape(box(60, 0, 20, 20)), other]
+  const available = [combine(rectangle, box(10, 10, 5, 5), 'difference')]
+  const next = editReceiptSelection(available, selected, 0, box(-10, -10, 40, 40), 'replace', 2)
+  assert.deepEqual(
+    next.filter((p) => p.board === 1),
+    [other],
+  )
+  assert.equal(next.filter((p) => p.board === 0).length, 1)
+  assert.equal(area(outline(next.find((p) => p.board === 0)!)), 875)
 })

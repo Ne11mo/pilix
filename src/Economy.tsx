@@ -1,5 +1,20 @@
-import React, { useEffect, useState } from 'react'
-export function Economy({ s, calc, edit }) {
+import { useEffect, useState } from 'react'
+import type { Calculation, CalculationInput } from './types'
+
+export type EconomyEdit = (field: 'returnPercent' | 'price' | 'minRemnant', value: number) => void
+const numericFields = [
+  ['price', 'Цена, ₽/м²', 0],
+  ['minRemnant', 'Минимум остатка, мм', 100],
+] as const
+export function Economy({
+  s,
+  calc,
+  edit,
+}: {
+  s: CalculationInput
+  calc: Calculation
+  edit: EconomyEdit
+}) {
   const q = calc.actual
   const [percent, Percent] = useState(String(s.returnPercent ?? 70)),
     [err, E] = useState('')
@@ -24,7 +39,7 @@ export function Economy({ s, calc, edit }) {
         <p>Ожидание расчёта карты…</p>
       </details>
     )
-  const show = (v, n = 2) => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: n })
+  const show = (v: number, n = 2) => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: n })
   const rows = [
     [
       'Готовые детали',
@@ -42,7 +57,7 @@ export function Economy({ s, calc, edit }) {
   ]
   if (q.edgeMeters > 0)
     rows.push(['Длина кромления, включая отверстия', show(q.edgeMeters, 3) + ' м'])
-  if (s.price > 0) rows.push(['Материальные затраты', show(q.cost) + ' ₽'])
+  if ((s.price ?? 0) > 0) rows.push(['Материальные затраты', show(q.cost) + ' ₽'])
   return (
     <details className="economy">
       <summary>Расчёт текущего заказа</summary>
@@ -57,28 +72,16 @@ export function Economy({ s, calc, edit }) {
         </tbody>
       </table>
       <div className="dimensions">
-        {[
-          ['price', 'Цена, ₽/м²', 0],
-          ['minRemnant', 'Минимум остатка, мм', 100],
-        ].map(([k, label, def]) => (
+        {numericFields.map(([k, label, def]) => (
           <label key={k}>
             {label}
             <input
               type="number"
               step="any"
               min={k === 'minRemnant' ? 1 : 0}
-              max={k === 'returnPercent' ? 100 : undefined}
               readOnly={!!s.completed}
               value={s[k] ?? def}
-              onChange={(e) =>
-                edit(
-                  k,
-                  Math.max(
-                    k === 'minRemnant' ? 1 : 0,
-                    Math.min(k === 'returnPercent' ? 100 : Infinity, +e.target.value),
-                  ),
-                )
-              }
+              onChange={(e) => edit(k, Math.max(k === 'minRemnant' ? 1 : 0, +e.target.value))}
             />
           </label>
         ))}

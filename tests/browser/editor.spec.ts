@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
+import type { ShopState } from '../../src/types'
 import { sample } from '../../src/model'
 
 const fixture = {
@@ -63,19 +64,22 @@ test('Точный поворот, векторный вырез, приёмка
   await expect
     .poll(() =>
       page.evaluate(
-        () => JSON.parse(localStorage.getItem('pilix-orders-v2')!).completed?.returns.length,
+        () =>
+          (JSON.parse(localStorage.getItem('pilix-orders-v2')!) as ShopState).completed?.returns
+            .length,
       ),
     )
     .toBeGreaterThan(0)
   const stock = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('pilix-orders-v2')!).inventory.find(
-      (s: { slot: string }) => s.slot === 'Т-7',
+    (JSON.parse(localStorage.getItem('pilix-orders-v2')!) as ShopState).inventory.find(
+      (s) => s.slot === 'Т-7',
     ),
   )
-  expect(stock.contour.length).toBeGreaterThanOrEqual(2)
+  expect(stock).toBeDefined()
+  expect(stock?.contour?.length).toBeGreaterThanOrEqual(2)
   await btn('Все заказы').click()
   await btn('Новый заказ').click()
   await btn('Создать заказ').click()
-  await page.locator('.rackRows button').filter({ hasText: stock.id }).first().click()
+  await page.locator('.rackRows button').filter({ hasText: stock!.id }).first().click()
   await expect(page.locator('.stage clipPath path').first()).toHaveAttribute('d', /Z.*M/)
 })

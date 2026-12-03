@@ -1,6 +1,10 @@
+import type { Board, CalculationInput, Rect } from './types'
+import type { LayoutBoard, UnnumberedPart } from './geometry'
+import type { NestRow } from './sheetNest'
 import { separated } from './geometry'
-export const stockArea = (b) => b.w * b.h * (b.disc ? Math.PI / 4 : 1)
-export function insideDisc(d, p, margin) {
+export const stockArea = (b: Pick<Board, 'w' | 'h' | 'disc'>) =>
+  b.w * b.h * (b.disc ? Math.PI / 4 : 1)
+export function insideDisc(d: number, p: Rect & { circle?: boolean }, margin: number) {
   const r = d / 2,
     dx = Math.abs(p.x + p.w / 2 - r),
     dy = Math.abs(p.y + p.h / 2 - r)
@@ -10,15 +14,18 @@ export function insideDisc(d, p, margin) {
   )
 }
 // Try tangencies to the circular boundary and to previously placed components.
-export function fillDisc(s, parts) {
+export function fillDisc<T extends NestRow>(
+  s: CalculationInput,
+  parts: T[],
+): { rest: T[]; board: LayoutBoard } {
   const d = +s.w,
     r = d / 2,
     m = +s.m,
     k = +s.k,
-    placed = [],
-    rest = []
+    placed: UnnumberedPart[] = [],
+    rest: T[] = []
   for (const row of [...parts].sort((a, b) => b.w * b.h - a.w * a.h)) {
-    const spec = s.parts.find((p) => p.id === row.name),
+    const spec = s.parts.find((p) => p.id === row.name)!,
       circle = spec.shape === 'Круг'
     let q = row.q
     while (q > 0) {
@@ -73,7 +80,7 @@ export function fillDisc(s, parts) {
   return {
     rest,
     board: {
-      id: s.source,
+      id: s.source!,
       stock: true,
       disc: true,
       w: d,

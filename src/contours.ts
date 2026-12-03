@@ -1,15 +1,35 @@
 import C from 'clipper-lib'
+import type { Board, CalculationInput, NumericInput, Paths, Point, Rect, Shape } from './types'
+
+export interface OutlineShape {
+  x?: number
+  y?: number
+  w: NumericInput
+  h: NumericInput
+  contour?: Paths | null
+  turned?: boolean
+  shape?: Shape
+  circle?: boolean
+  disc?: boolean
+}
+type CutSettings = Pick<
+  CalculationInput,
+  'kind' | 'm' | 'k' | 'minRemnant' | 'returnPercent' | 'price'
+>
+type CutBoard = Pick<Board, 'w' | 'h' | 'contour' | 'parts' | 'cuts' | 'stock' | 'disc'>
+type Operation = 'union' | 'intersection' | 'difference'
 
 const scale = 100
-const integer = (paths) =>
+const integer = (paths: Paths) =>
   paths.map((r) => r.map(([x, y]) => ({ X: Math.round(x * scale), Y: Math.round(y * scale) })))
-const decimal = (paths) => paths.map((r) => r.map(({ X, Y }) => [X / scale, Y / scale]))
+const decimal = (paths: C.Paths): Paths =>
+  paths.map((r) => r.map(({ X, Y }) => [X / scale, Y / scale]))
 const fill = C.PolyFillType.pftNonZero
-export function combine(a, b = [], op = 'union', even = false) {
+export function combine(a: Paths, b: Paths = [], op: Operation = 'union', even = false): Paths {
   const clip = new C.Clipper()
   clip.AddPaths(integer(a), C.PolyType.ptSubject, true)
   clip.AddPaths(integer(b), C.PolyType.ptClip, true)
-  const result = []
+  const result: C.Paths = []
   clip.Execute(
     { union: 1, intersection: 0, difference: 2 }[op],
     result,
@@ -18,15 +38,15 @@ export function combine(a, b = [], op = 'union', even = false) {
   )
   return decimal(result)
 }
-export function grow(paths, mm, join = C.JoinType.jtRound) {
+export function grow(paths: Paths, mm: number, join = C.JoinType.jtRound) {
   if (!paths.length || !mm) return paths
   const offset = new C.ClipperOffset(2, 5),
-    out = []
+    out: C.Paths = []
   offset.AddPaths(integer(paths), join, C.EndType.etClosedPolygon)
   offset.Execute(out, Math.round(mm * scale))
   return decimal(out)
 }
-export function signed(r) {
+export function signed(r: Point[]) {
   return (
     r.reduce((a, [x, y], i) => {
       const [u, v] = r[(i + 1) % r.length]
@@ -34,18 +54,18 @@ export function signed(r) {
     }, 0) / 2
   )
 }
-export const area = (paths) => Math.abs(paths.reduce((a, r) => a + signed(r), 0))
-const serialized = new WeakMap()
-export function svgPath(paths) {
+export const area = (paths: Paths) => Math.abs(paths.reduce((a, r) => a + signed(r), 0))
+const serialized = new WeakMap<Paths, string>()
+export function svgPath(paths: Paths) {
   let d = serialized.get(paths)
   if (d == null) {
-    const fmt = (v) => Math.round(v * 100) / 100
+    const fmt = (v: number) => Math.round(v * 100) / 100
     d = paths.map((r) => 'M' + r.map(([x, y]) => fmt(x) + ' ' + fmt(y)).join('L') + 'Z').join('')
     serialized.set(paths, d)
   }
   return d
 }
-export const box = (x, y, w, h) => [
+export const box = (x: number, y: number, w: number, h: number): Paths => [
   [
     [x, y],
     [x + w, y],
@@ -53,7 +73,7 @@ export const box = (x, y, w, h) => [
     [x, y + h],
   ],
 ]
-export function oval(x, y, w, h) {
+export function oval(x: number, y: number, w: number, h: number): Paths {
   const n = Math.min(512, Math.max(64, Math.ceil(Math.PI * Math.sqrt(Math.max(w, h) / 0.2))))
   return [
     Array.from({ length: n }, (_, i) => [
@@ -62,7 +82,7 @@ export function oval(x, y, w, h) {
     ]),
   ]
 }
-export function bounds(paths) {
+export function bounds(paths: Paths): Rect {
   let x = Infinity,
     y = Infinity,
     r = -Infinity,
@@ -76,13 +96,13 @@ export function bounds(paths) {
     }
   return { x, y, w: r - x, h: b - y }
 }
-export function normalized(paths) {
+export function normalized(paths: Paths): Rect & { contour: Paths } {
   const { x, y, w, h } = bounds(paths)
   if (!(w > 0 && h > 0 && area(paths) > 0.01)) throw Error('Контур должен содержать материал.')
   return { x, y, w, h, contour: paths.map((r) => r.map(([u, v]) => [(u - x) / w, (v - y) / h])) }
 }
-const outlines = new WeakMap()
-export function outline(p) {
+const outlines = new WeakMap<OutlineShape, OutlineShape & { paths: Paths }>()
+export function outline(p: OutlineShape): Paths {
   const prior = outlines.get(p)
   if (
     prior &&
@@ -112,9 +132,9 @@ export function outline(p) {
   })
   return paths
 }
-function makeOutline(p) {
-  const x = +p.x || 0,
-    y = +p.y || 0,
+function makeOutline(p: OutlineShape): Paths {
+  const x = Number(p.x) || 0,
+    y = Number(p.y) || 0,
     w = +p.w,
     h = +p.h
   if (p.contour)
@@ -123,29 +143,30 @@ function makeOutline(p) {
     )
   return p.disc || p.circle || p.shape === 'Круг' ? oval(x, y, w, h) : box(x, y, w, h)
 }
-export function components(paths) {
+export function components(paths: Paths): Paths[] {
   const tree = new C.PolyTree(),
     clip = new C.Clipper()
   clip.AddPaths(integer(paths), C.PolyType.ptSubject, true)
   clip.Execute(1, tree, fill, fill)
-  const out = []
+  const out: Paths[] = []
   for (let n = tree.GetFirst(); n; n = n.GetNext())
     if (!n.IsHole()) out.push(decimal([n.Contour(), ...n.Childs().map((c) => c.Contour())]))
   return out
 }
-export function usableBoundary(s, b) {
-  if (['Кругляк', 'Профиль'].includes(s.kind)) return box(+s.m, 0, b.w - 2 * s.m, b.h)
+export function usableBoundary(s: Pick<CutSettings, 'kind' | 'm'>, b: OutlineShape) {
+  if (['Кругляк', 'Профиль'].includes(s.kind)) return box(+s.m, 0, +b.w - 2 * +s.m, +b.h)
   return grow(outline(b), -s.m)
 }
-export function remnants(s, b) {
+export function remnants(s: CutSettings, b: CutBoard) {
   const raw = usableBoundary(s, b)
   const scraps = b.parts.flatMap((p) => grow(outline(p), +s.k))
   for (const [x, y, u, v] of b.cuts || [])
-    if (s.k > 0) scraps.push(...box(x, y, Math.max(+s.k, u - x), Math.max(+s.k, v - y)))
+    if (+s.k > 0) scraps.push(...box(x, y, Math.max(+s.k, u - x), Math.max(+s.k, v - y)))
   return components(combine(raw, combine(scraps), 'difference'))
 }
-export const minSize = (s) => Math.max(1, Number(s.minRemnant) || 100)
-export function scoreBoard(s, b) {
+export const minSize = (s: Pick<CutSettings, 'minRemnant'>) =>
+  Math.max(1, Number(s.minRemnant) || 100)
+export function scoreBoard(s: CutSettings, b: CutBoard) {
   const pieces = remnants(s, b),
     min = minSize(s),
     long = ['Кругляк', 'Профиль'].includes(s.kind)
@@ -185,7 +206,7 @@ export function scoreBoard(s, b) {
     used: b.parts.reduce((n, p) => n + area(outline(p)), 0),
   }
 }
-export function metrics(s, boards) {
+export function metrics(s: CutSettings, boards: CutBoard[]) {
   const v = {
     eff: 0,
     loss: 0,
@@ -202,18 +223,18 @@ export function metrics(s, boards) {
   for (const b of boards) {
     const q = scoreBoard(s, b)
     v.count += q.selected.length
-    for (const k of ['credit', 'small', 'scrap', 'split', 'total', 'used']) v[k] += q[k]
+    for (const k of ['credit', 'small', 'scrap', 'split', 'total', 'used'] as const) v[k] += q[k]
     if (!b.stock) v.buy += q.total
   }
   v.loss = Math.max(0, v.total - v.used - v.credit)
-  v.cost = ((v.total - v.credit * ((s.returnPercent ?? 70) / 100)) / 1e6) * (+s.price || 0)
+  v.cost = ((v.total - v.credit * ((s.returnPercent ?? 70) / 100)) / 1e6) * (Number(s.price) || 0)
   v.eff = v.total ? (v.used + v.credit) / v.total : 0
   return v
 }
 
 // Free material disconnected from the largest remaining piece of each board.
 // Use the actual post-kerf contours, including interior holes and through cuts.
-export function fragmentation(pieces, min) {
+export function fragmentation(pieces: Paths[], min: number) {
   const sizes = pieces.map(area).filter((v) => v >= 0.1)
   const largest = Math.max(0, ...sizes),
     detached = sizes.reduce((a, v) => a + v, 0) - largest

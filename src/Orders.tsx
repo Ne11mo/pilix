@@ -1,17 +1,29 @@
+import type { Order, ShopState } from './types'
+import { errorMessage } from './types'
 import React, { useState } from 'react'
 import { Archive, FolderOpen, Layers3, Plus, Trash2 } from 'lucide-react'
 import { checkedName, listOrders, nextOrderName } from './session'
 
-export function ConfirmRemoval({ title, children, confirm, cancel }) {
+export function ConfirmRemoval({
+  title,
+  children,
+  confirm,
+  cancel,
+}: {
+  title: string
+  children: React.ReactNode
+  confirm: () => Promise<void>
+  cancel: () => void
+}) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  async function submit(event) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault()
     setBusy(true)
     try {
       await confirm()
     } catch (reason) {
-      setError(reason.message)
+      setError(errorMessage(reason))
       setBusy(false)
     }
   }
@@ -32,17 +44,23 @@ export function ConfirmRemoval({ title, children, confirm, cancel }) {
   )
 }
 
-export function NewOrderForm({ session, create }) {
+export function NewOrderForm({
+  session,
+  create,
+}: {
+  session: ShopState
+  create: (name: string) => Promise<void>
+}) {
   const [name, setName] = useState(() => nextOrderName(session))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  async function submit(event) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault()
     setBusy(true)
     try {
       await create(name)
     } catch (reason) {
-      setError(reason.message)
+      setError(errorMessage(reason))
       setBusy(false)
     }
   }
@@ -73,16 +91,24 @@ export function NewOrderForm({ session, create }) {
   )
 }
 
-export function OrderNameInput({ session, rename, notify }) {
-  function validate(input) {
+export function OrderNameInput({
+  session,
+  rename,
+  notify,
+}: {
+  session: ShopState
+  rename: (name: string) => void
+  notify: (msg: string) => void
+}) {
+  function validate(input: HTMLInputElement) {
     try {
       checkedName(session, input.value, session)
       input.setCustomValidity('')
     } catch (error) {
-      input.setCustomValidity(error.message)
+      input.setCustomValidity(errorMessage(error))
     }
   }
-  function save(event) {
+  function save(event: React.FocusEvent<HTMLInputElement>) {
     const input = event.currentTarget
     if (input.value === session.name) return
     try {
@@ -91,7 +117,7 @@ export function OrderNameInput({ session, rename, notify }) {
       input.value = name
     } catch (error) {
       input.value = session.name
-      notify(error.message)
+      notify(errorMessage(error))
     }
     input.setCustomValidity('')
   }
@@ -120,7 +146,19 @@ export function OrderNameInput({ session, rename, notify }) {
   )
 }
 
-export function Orders({ s, open, create, stock, remove }) {
+export function Orders({
+  s,
+  open,
+  create,
+  stock,
+  remove,
+}: {
+  s: ShopState
+  open: (i: number) => void
+  create: () => void
+  stock: () => void
+  remove: (order: Order) => void
+}) {
   const all = listOrders(s)
   return (
     <div className="home ordersPage">

@@ -1,21 +1,45 @@
+import type { Board, Order, Part, ShopState, Stock } from './types'
+type LegacyRow = Partial<Part> & { mat: string; t: number; grain?: boolean }
+interface LegacySession {
+  parts?: LegacyRow[]
+  cfg?: Partial<Pick<Order, 'w' | 'h' | 'k' | 'm'>>
+  name: string
+  stock?: Stock[]
+  status?: string
+  snapshot?: { used: string[] }
+}
 import { sample, blank } from './model'
+import { syncStock } from './stockModes'
 export const storageKey = 'pilix-orders-v2'
-const stockDemo = [
+const stockDemo: Stock[] = [
   { id: 'О-001', mat: 'ЛДСП · Дуб', kind: 'Лист', w: 1250, h: 320, t: 18, slot: 'А-02' },
   { id: 'О-002', mat: 'МДФ · Белый', kind: 'Лист', w: 820, h: 440, t: 18, slot: 'Б-01' },
 ]
-export function load() {
-  const current = JSON.parse(localStorage.getItem(storageKey) || 'null')
-  if (current) return current
-  const old = JSON.parse(localStorage.getItem('stellazh-mvp-1') || 'null'),
-    editor = JSON.parse(localStorage.getItem('pilix-workbench-v1') || 'null')
-  const projects = []
+// The previous catalog represented an empty order list with only inventory/projects.
+export function readSession(json: string): ShopState {
+  const data: ShopState = JSON.parse(json)
+  const current: ShopState = Array.isArray(data.parts)
+    ? data
+    : { ...sample, ...data, parts: [], emptyCatalog: true }
+  const items = new Map(current.inventory.map((item) => [item.id, item]))
+  const sync = <T extends Order>(order: T) =>
+    syncStock(order, order.source ? items.get(order.source) : undefined)
+  return { ...sync(current), projects: current.projects.map(sync) }
+}
+export function load(): ShopState {
+  const current = localStorage.getItem(storageKey)
+  if (current && current !== 'null') return readSession(current)
+  const old: LegacySession | null = JSON.parse(localStorage.getItem('stellazh-mvp-1') || 'null'),
+    editor: Order | null = JSON.parse(localStorage.getItem('pilix-workbench-v1') || 'null')
+  const projects: Order[] = []
   if (old?.parts?.length) {
-    const groups = new Map()
+    const groups = new Map<string, (Part & { mat: string; t: number })[]>()
     for (const p of old.parts) {
       const id = JSON.stringify([p.mat, p.t])
       if (!groups.has(id)) groups.set(id, [])
-      groups.get(id).push({ ...blank(), ...p, rotate: !p.grain })
+      groups
+        .get(id)!
+        .push({ ...blank(), ...p, shape: p.shape ?? 'Прямоугольник', rotate: !p.grain })
     }
     for (const group of groups.values())
       projects.push({
@@ -37,22 +61,22 @@ export function load() {
   }))
   return { ...project, inventory, projects }
 }
-export function listOrders(session) {
-  return session.parts ? [session, ...session.projects] : session.projects
+export function listOrders(session: ShopState): Order[] {
+  return !session.emptyCatalog ? [session, ...session.projects] : session.projects
 }
 
-function cleanName(value) {
+function cleanName(value: string) {
   return String(value ?? '')
     .normalize('NFKC')
     .trim()
     .replace(/\s+/gu, ' ')
 }
 
-function nameKey(value) {
+function nameKey(value: string) {
   return cleanName(value).toLocaleLowerCase('ru-RU')
 }
 
-export function checkedName(session, value, current = null) {
+export function checkedName(session: ShopState, value: string, current: Order | null = null) {
   const name = cleanName(value)
   if (!name) throw Error('Введите название заказа.')
   if (
@@ -63,7 +87,7 @@ export function checkedName(session, value, current = null) {
   return name
 }
 
-export function nextOrderName(session) {
+export function nextOrderName(session: ShopState) {
   const taken = new Set(listOrders(session).map((order) => nameKey(order.name)))
   const base = 'Новый заказ'
   let name = base
@@ -71,7 +95,7 @@ export function nextOrderName(session) {
   return name
 }
 
-export function changeProject(s, index) {
+export function changeProject(s: ShopState, index: number): ShopState {
   const { inventory, projects, ...current } = s
   return {
     ...projects[index],
@@ -80,7 +104,7 @@ export function changeProject(s, index) {
   }
 }
 
-export function fresh(prev, value) {
+export function fresh(prev: ShopState, value: string): ShopState {
   const name = checkedName(prev, value)
   const { inventory, projects, ...old } = prev
   return {
@@ -88,22 +112,24 @@ export function fresh(prev, value) {
     name,
     parts: [],
     inventory,
-    projects: prev.parts ? [old, ...projects] : projects,
+    projects: !prev.emptyCatalog ? [old, ...projects] : projects,
   }
 }
 
-export function deleteOrder(session, order) {
+export function deleteOrder(session: ShopState, order: Order): ShopState {
   const { inventory, projects } = session
-  if (order === session && session.parts) {
+  if (order === session && !session.emptyCatalog) {
     const [next, ...rest] = projects
-    return { ...next, inventory, projects: rest }
+    return next
+      ? { ...next, inventory, projects: rest }
+      : { ...sample, parts: [], inventory, projects: [], emptyCatalog: true }
   }
   if (!projects.includes(order)) throw Error('Список заказов изменился. Откройте его снова.')
   return { ...session, projects: projects.filter((item) => item !== order) }
 }
 
-function releaseSource(order, ids) {
-  if (order.completed || !ids.has(order.source)) return order
+function releaseSource<T extends Order>(order: T, ids: Set<string>): T {
+  if (order.completed || !order.source || !ids.has(order.source)) return order
   const format = order.blankFormats?.[order.kind]
   return {
     ...order,
@@ -116,7 +142,7 @@ function releaseSource(order, ids) {
   }
 }
 
-export function deleteRemnant(session, item) {
+export function deleteRemnant(session: ShopState, item: Stock): ShopState {
   if (!session.inventory.includes(item)) throw Error('Остаток изменился. Проверьте его на складе.')
   const ids = new Set([item.id])
   return {
@@ -126,8 +152,8 @@ export function deleteRemnant(session, item) {
   }
 }
 
-export function finishOrder(s, boards, returns) {
-  if (s.completed || !boards.length)
+export function finishOrder(s: ShopState, boards: Board[], returns: Stock[]): ShopState {
+  if (s.emptyCatalog || s.completed || !boards.length)
     throw Error('Для завершения нужен открытый заказ с рассчитанной картой.')
   const consumed = new Set(boards.filter((b) => b.stock).map((b) => b.id))
   return {

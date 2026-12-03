@@ -1,3 +1,6 @@
+import type { Board, CalculationInput, Paths, Rect } from './types'
+import type { NestShape } from './trianglePairs'
+import type { OutlineShape } from './contours'
 import { clusterCost, clusterExtent } from './sheetNest'
 import { triangleKey, complementary, pairOptions } from './trianglePairs'
 import { instanceAngle } from './instanceAngle'
@@ -15,11 +18,28 @@ import {
   minSize,
 } from './contours'
 
+export interface NestOptions {
+  pairTriangles?: boolean
+  nominalOnly?: boolean
+  fragmentAware?: boolean
+  clustered?: boolean
+}
+type NestBoard = Omit<Board, 'used' | 'signature'>
+type NestSettings = CalculationInput & NestOptions
+type Candidate = { x: number; y: number; tight: number; score: number }
+type Band = [number, number, number]
+
 // Area swept from the two reference edges to the occupied skyline.
 // A gap inside a short row is charged even when a longer row spans the sheet.
-function skyline(parts, row, cross, span, depth) {
+function skyline(
+  parts: Rect[],
+  row: 'x' | 'y',
+  cross: 'x' | 'y',
+  span: 'w' | 'h',
+  depth: 'w' | 'h',
+) {
   const stops = [...new Set(parts.flatMap((p) => [p[row], p[row] + p[span]]))].sort((a, b) => a - b)
-  const bands = []
+  const bands: Band[] = []
   let total = 0
   for (let i = 1; i < stops.length; i++) {
     let end = 0
@@ -31,10 +51,10 @@ function skyline(parts, row, cross, span, depth) {
   }
   return { total, bands }
 }
-export function footprint(parts) {
+export function footprint(parts: Rect[]) {
   return skyline(parts, 'y', 'x', 'h', 'w').total + skyline(parts, 'x', 'y', 'w', 'h').total
 }
-function increase(bands, start, span, end) {
+function increase(bands: Band[], start: number, span: number, end: number) {
   let delta = span * end
   for (const [a, b, v] of bands) {
     const overlap = Math.max(0, Math.min(start + span, b) - Math.max(start, a))
@@ -42,18 +62,20 @@ function increase(bands, start, span, end) {
   }
   return delta
 }
-function rotated(p) {
+function rotated<T extends NestShape>(p: T) {
   const theta = ((Number(p.angle) || 0) * Math.PI) / 180
   if (!theta || p.circle) return p
   const c = Math.round(Math.cos(theta) * 1e12) / 1e12,
     s = Math.round(Math.sin(theta) * 1e12) / 1e12
-  const rings = outline(p).map((r) => r.map(([x, y]) => [x * c - y * s, x * s + y * c]))
+  const rings: Paths = outline(p).map((r) => r.map(([x, y]) => [x * c - y * s, x * s + y * c]))
   const { w, h, contour } = normalized(rings)
   return { ...p, w, h, contour, canRotate: false }
 }
-function search(s, b, p, economic) {
+function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, economic: boolean) {
+  const kerf = Number(s.k),
+    margin = Number(s.m)
   const medium = usableBoundary(s, b)
-  const keepOut = combine(b.parts.flatMap((q) => grow(outline(q), +s.k)))
+  const keepOut = combine(b.parts.flatMap((q) => grow(outline(q), kerf)))
   const vacant = combine(medium, keepOut, 'difference')
   const pockets = b.parts
     .filter((q) => q.circle || q.contour)
@@ -63,30 +85,30 @@ function search(s, b, p, economic) {
         .slice(1)
         .map((r) => bounds([r])),
     ])
-  const tryShape = (shapeSpec) => {
+  const tryShape = (shapeSpec: T) => {
     const p = shapeSpec,
       { w, h } = p,
       turned = false
     if (w > b.w + 0.01 || h > b.h + 0.01) return
-    const candidates = [],
-      seen = new Set()
-    function add(x, y, tight) {
+    const candidates: Candidate[] = [],
+      seen = new Set<string>()
+    function add(x: number, y: number, tight: number) {
       x = Math.round(x * 100) / 100
       y = Math.round(y * 100) / 100
       if (x < 0 || y < 0 || x + w > b.w + 0.01 || y + h > b.h + 0.01) return
       const key = x + ',' + y
       if (seen.has(key)) return
       seen.add(key)
-      candidates.push({ x, y, tight })
+      candidates.push({ x, y, tight, score: 0 })
     }
-    function around(r, tight) {
+    function around(r: Rect, tight: number) {
       for (const x of [r.x, r.x + r.w - w, r.x + (r.w - w) / 2])
         for (const y of [r.y, r.y + r.h - h, r.y + (r.h - h) / 2]) add(x, y, tight)
     }
     if (economic)
       for (const r of pockets) {
         around(r, 0)
-        around({ x: r.x + +s.k, y: r.y + +s.k, w: r.w - 2 * s.k, h: r.h - 2 * s.k }, 0)
+        around({ x: r.x + kerf, y: r.y + kerf, w: r.w - 2 * kerf, h: r.h - 2 * kerf }, 0)
       }
     const r = bounds(medium)
     around(r, 1)
@@ -101,8 +123,8 @@ function search(s, b, p, economic) {
     for (let j = 0; j <= 8; j++)
       for (let i = 0; i <= 8; i++) add(r.x + (i * (r.w - w)) / 8, r.y + (j * (r.h - h)) / 8, 1)
     if (economic && b.parts.some((o) => o.contour)) {
-      const xs = new Set(),
-        ys = new Set()
+      const xs = new Set<number>(),
+        ys = new Set<number>()
       for (const ring of vacant) {
         const step = Math.max(1, Math.ceil(ring.length / 32))
         for (let i = 0; i < ring.length; i += step) {
@@ -113,7 +135,7 @@ function search(s, b, p, economic) {
           ys.add(y - h)
         }
       }
-      const take = (v) =>
+      const take = (v: Set<number>) =>
         [...v].sort((a, b) => a - b).filter((_, i) => i % Math.max(1, Math.ceil(v.size / 50)) === 0)
       for (const x of take(xs)) for (const y of take(ys)) add(x, y, 1)
     }
@@ -139,7 +161,11 @@ function search(s, b, p, economic) {
         maxY = Math.max(...b.parts.map((q) => q.y + q.h))
       const total = b.parts.reduce((n, q) => n + q.w * q.h, w * h)
       for (const c of candidates)
-        c.score = clusterCost(Math.max(maxX, c.x + w) - s.m, Math.max(maxY, c.y + h) - s.m, total)
+        c.score = clusterCost(
+          Math.max(maxX, c.x + w) - margin,
+          Math.max(maxY, c.y + h) - margin,
+          total,
+        )
     }
     candidates.sort((a, b) =>
       compact
@@ -147,20 +173,20 @@ function search(s, b, p, economic) {
         : a.tight - b.tight || a.y - b.y || a.x - b.x,
     )
     const local = outline({ ...p, x: 0, y: 0, w, h, turned })
-    function valid(c) {
+    function valid(c: Pick<Rect, 'x' | 'y'>) {
       const q = { ...p, x: c.x, y: c.y, w, h, turned, rotate: turned }
       if (
         !economic &&
         b.parts.some(
           (o) =>
-            q.x < o.x + o.w + s.k &&
-            q.x + q.w + s.k > o.x &&
-            q.y < o.y + o.h + s.k &&
-            q.y + q.h + s.k > o.y,
+            q.x < o.x + o.w + kerf &&
+            q.x + q.w + kerf > o.x &&
+            q.y < o.y + o.h + kerf &&
+            q.y + q.h + kerf > o.y,
         )
       )
         return false
-      const shape = local.map((r) => r.map(([x, y]) => [x + c.x, y + c.y]))
+      const shape: Paths = local.map((r) => r.map(([x, y]) => [x + c.x, y + c.y]))
       return area(combine(shape, vacant, 'difference')) < 0.001
     }
     let bestPosition = null,
@@ -170,7 +196,7 @@ function search(s, b, p, economic) {
       if (valid(c)) {
         const result = { ...p, x: c.x, y: c.y, w, h, turned, rotate: turned }
         if (compact)
-          for (const axis of ['x', 'y', 'x']) {
+          for (const axis of ['x', 'y', 'x'] as const) {
             let delta = result[axis] / 2
             while (delta >= 0.01) {
               const test = { ...result, [axis]: Math.round((result[axis] - delta) * 100) / 100 }
@@ -179,7 +205,7 @@ function search(s, b, p, economic) {
             }
           }
         if (!s.fragmentAware) return result
-        const free = components(combine(vacant, grow(outline(result), s.k), 'difference'))
+        const free = components(combine(vacant, grow(outline(result), kerf), 'difference'))
         const cost = fragmentation(free, minSize(s)).penalty
         if (cost < bestCost) {
           bestCost = cost
@@ -223,10 +249,10 @@ function search(s, b, p, economic) {
         (b.parts.length < 30 ? footprint(occupied) : q.x + q.w) +
         Math.max(...occupied.map((o) => o.y + o.h)) * b.w * 2
     const detached = s.fragmentAware
-      ? fragmentation(components(combine(vacant, grow(outline(q), s.k), 'difference')), minSize(s))
+      ? fragmentation(components(combine(vacant, grow(outline(q), kerf), 'difference')), minSize(s))
           .penalty
       : 0
-    const cost = (s.clustered ? clusterExtent(occupied, s.m) : score) + 4 * detached
+    const cost = (s.clustered ? clusterExtent(occupied, margin) : score) + 4 * detached
     if (cost < rank) {
       rank = cost
       best = q
@@ -234,10 +260,10 @@ function search(s, b, p, economic) {
   }
   return best
 }
-export function contourNest(s, economic, order = 0) {
+export function contourNest(s: NestSettings, economic: boolean, order = 0): Board[] {
   const item = s.inventory?.find((i) => i.id === s.source),
     purchase = (s.source && s.purchase) || s
-  const make = (v, stock, id) => ({
+  const make = (v: OutlineShape, stock: boolean, id: string): NestBoard => ({
     id,
     stock,
     disc: stock && v.shape === 'Круг',
@@ -266,7 +292,7 @@ export function contourNest(s, economic, order = 0) {
     order === 1
       ? b.w * b.h - a.w * a.h
       : order === 2
-        ? (b.w * b.h > 200000) - (a.w * a.h > 200000) ||
+        ? Number(b.w * b.h > 200000) - Number(a.w * a.h > 200000) ||
           Number(!!b.contour) - Number(!!a.contour) ||
           Number(a.circle) - Number(b.circle) ||
           b.w * b.h - a.w * a.h
@@ -276,14 +302,14 @@ export function contourNest(s, economic, order = 0) {
           : b.w * b.h - a.w * a.h,
   )
   let count = 0
-  const consumed = new Set(),
-    triangleGroups = new Map()
+  const consumed = new Set<string>(),
+    triangleGroups = new Map<string, typeof parts>()
   if (s.pairTriangles)
     for (const p of parts) {
       const key = triangleKey(p)
       if (key) {
         if (!triangleGroups.has(key)) triangleGroups.set(key, [])
-        triangleGroups.get(key).push(p)
+        triangleGroups.get(key)!.push(p)
       }
     }
   for (let n = 0; n < parts.length; n++) {
@@ -292,10 +318,10 @@ export function contourNest(s, economic, order = 0) {
     consumed.add(p.uid)
     if (s.pairTriangles && p.contour?.length === 1 && p.contour[0].length === 3) {
       const mate = triangleGroups
-        .get(triangleKey(p))
-        .find((q) => !consumed.has(q.uid) && complementary(p, q))
-      const options = mate ? pairOptions(p, mate, s.k) : []
-      if (options.length) {
+        .get(triangleKey(p)!)
+        ?.find((q) => !consumed.has(q.uid) && complementary(p, q))
+      const options = mate ? pairOptions(p, mate, +s.k) : []
+      if (mate && options.length) {
         const fresh = make(purchase, false, 'Лист ' + (count + 1))
         let paired = false
         for (const board of [...boards, fresh]) {
@@ -338,18 +364,17 @@ export function contourNest(s, economic, order = 0) {
   return boards
     .filter((b) => b.parts.length)
     .map((b) => {
-      b.signature = JSON.stringify([
+      const signature = JSON.stringify([
         s.k,
         s.m,
         b.contour,
         b.parts.map((p) => [p.uid, p.x, p.y, p.w, p.h, p.contour]),
       ])
-      b.used = b.parts.reduce((n, p) => n + area(outline(p)), 0)
-      b.fill = b.used / area(outline(b))
-      return b
+      const used = b.parts.reduce((n, p) => n + area(outline(p)), 0)
+      return { ...b, signature, used, fill: used / area(outline(b)) }
     })
 }
-export function cheaper(s, a, b) {
+export function cheaper(s: CalculationInput, a: Board[], b: Board[]) {
   const x = metrics(s, a),
     y = metrics(s, b)
   if (x.buy !== y.buy) return x.buy < y.buy

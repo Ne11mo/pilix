@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type { ShopState } from '../../src/types'
 import { test } from '@playwright/test'
 test('Заказы, уникальные названия и удаление остатков', async ({ page: p }) => {
   const errors: string[] = []
@@ -43,7 +44,10 @@ test('Заказы, уникальные названия и удаление о
   await p.getByRole('heading', { name: 'Склад остатков' }).waitFor()
   await btn('Удалить остаток О-001').waitFor({ state: 'detached' })
   assert.equal(
-    await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).inventory.length, key),
+    await p.evaluate(
+      (k) => (JSON.parse(localStorage.getItem(k)!) as ShopState).inventory.length,
+      key,
+    ),
     1,
   )
   await btn('+ Принять остаток').click()

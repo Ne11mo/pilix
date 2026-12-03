@@ -1,3 +1,4 @@
+import type { Paths, Point } from './types'
 import { SizeTag, extentText } from './Measures'
 import React, { useMemo, useRef, useState } from 'react'
 import { box, combine, oval, svgPath } from './contours'
@@ -5,18 +6,22 @@ import './editorControls.css'
 
 const polygon = 'Многоугольник',
   lasso = 'Лассо'
-const modes = [polygon, lasso, 'Прямоугольник', 'Эллипс']
+const modes = [polygon, lasso, 'Прямоугольник', 'Эллипс'] as const
+type Mode = (typeof modes)[number]
+type AreaTool = ReturnType<typeof useAreaSelection>
+type ViewBox = [number, number, number, number]
+type MapEvent = React.PointerEvent<SVGGElement>
 
-export function useAreaSelection() {
-  const [active, setActive] = useState(false),
-    [mode, setMode] = useState(polygon)
-  const [points, setPoints] = useState([]),
+export function useAreaSelection(initialActive = false) {
+  const [active, setActive] = useState(initialActive),
+    [mode, setMode] = useState<Mode>(polygon)
+  const [points, setPoints] = useState<Point[]>([]),
     [closed, close] = useState(false)
   function reset() {
     setPoints([])
     close(false)
   }
-  function start(firstMode = polygon) {
+  function start(firstMode: Mode = polygon) {
     reset()
     setMode(firstMode)
     setActive(true)
@@ -29,11 +34,11 @@ export function useAreaSelection() {
     setPoints((prev) => prev.slice(0, -1))
     close(false)
   }
-  const paths = useMemo(() => {
+  const paths = useMemo<Paths>(() => {
     if (mode === polygon || mode === lasso) return points.length >= 3 ? [points] : []
     if (points.length < 2) return []
     const a = points[0],
-      b = points.at(-1),
+      b = points[points.length - 1],
       x = Math.min(a[0], b[0]),
       y = Math.min(a[1], b[1]),
       w = Math.abs(b[0] - a[0]),
@@ -48,7 +53,7 @@ export function useAreaSelection() {
     reset,
     undoPoint,
     mode,
-    changeMode: (m) => {
+    changeMode: (m: Mode) => {
       reset()
       setMode(m)
     },
@@ -60,7 +65,15 @@ export function useAreaSelection() {
   }
 }
 
-export function AreaControls({ tool, apply, label }) {
+export function AreaControls({
+  tool,
+  apply,
+  label,
+}: {
+  tool: AreaTool
+  apply: (paths: Paths) => void
+  label: string
+}) {
   const isPolygon = tool.mode === polygon
   return (
     <div className="areaControls">
@@ -69,7 +82,7 @@ export function AreaControls({ tool, apply, label }) {
         <select
           aria-label="Выделение области"
           value={tool.mode}
-          onChange={(e) => tool.changeMode(e.target.value)}
+          onChange={(e) => tool.changeMode(e.target.value as Mode)}
         >
           {modes.map((v) => (
             <option key={v}>{v}</option>
@@ -106,16 +119,24 @@ export function AreaControls({ tool, apply, label }) {
   )
 }
 
-export function AreaOverlay({ tool, extent, readoutExtent = extent }) {
-  const trace = useRef(null),
-    [cursor, setCursor] = useState(null)
+export function AreaOverlay({
+  tool,
+  extent,
+  readoutExtent = extent,
+}: {
+  tool: AreaTool
+  extent: ViewBox
+  readoutExtent?: ViewBox
+}) {
+  const trace = useRef<{ id: number; points: Point[] } | null>(null),
+    [cursor, setCursor] = useState<Point | null>(null)
   const isPolygon = tool.mode === polygon
-  function point(e) {
+  function point(e: MapEvent): Point {
     const svg = e.currentTarget.ownerSVGElement,
-      pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+      pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg!.getScreenCTM()!.inverse())
     return [Math.round(pt.x * 100) / 100, Math.round(pt.y * 100) / 100]
   }
-  function down(e) {
+  function down(e: MapEvent) {
     if (!e.isPrimary || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
@@ -124,7 +145,7 @@ export function AreaOverlay({ tool, extent, readoutExtent = extent }) {
       if (tool.closed) return
       const first = tool.points[0],
         last = tool.points.at(-1),
-        scale = e.currentTarget.getScreenCTM().a
+        scale = e.currentTarget.getScreenCTM()!.a
       if (tool.points.length >= 3 && Math.hypot(p[0] - first[0], p[1] - first[1]) * scale < 8) {
         tool.close(true)
         setCursor(null)
@@ -140,7 +161,7 @@ export function AreaOverlay({ tool, extent, readoutExtent = extent }) {
     tool.setPoints([p])
     tool.close(false)
   }
-  function move(e) {
+  function move(e: MapEvent) {
     if (isPolygon) {
       if (!tool.closed && tool.points.length) setCursor(point(e))
       return
@@ -150,13 +171,13 @@ export function AreaOverlay({ tool, extent, readoutExtent = extent }) {
     const p = point(e),
       start = d.points[0]
     if (tool.mode === lasso) {
-      const last = d.points.at(-1)
-      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1 / e.currentTarget.getScreenCTM().a) return
+      const last = d.points[d.points.length - 1]
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1 / e.currentTarget.getScreenCTM()!.a) return
       d.points.push(p)
     } else d.points = [start, p]
     tool.setPoints([...d.points])
   }
-  function end(e) {
+  function end(e: MapEvent) {
     if (trace.current?.id !== e.pointerId) return
     move(e)
     tool.close(true)
@@ -224,7 +245,7 @@ export function AreaOverlay({ tool, extent, readoutExtent = extent }) {
           ))}
         </g>
       )}
-      <SizeTag point={last} text={extentText(tool.paths)} extent={readoutExtent} />
+      <SizeTag point={last ?? null} text={extentText(tool.paths)} extent={readoutExtent} />
     </g>
   )
 }

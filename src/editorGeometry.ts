@@ -1,8 +1,8 @@
 import { area, combine, components, grow, normalized, outline } from './contours'
 
-type Point = [number, number]
-type Paths = Point[][]
-type ReceiptPiece = {
+import type { Paths, Stock } from './types'
+
+export type ReceiptPiece = {
   board: number
   uid: string
   x: number
@@ -31,7 +31,7 @@ export function editReceiptSelection(
   selected: ReceiptPiece[],
   board: number,
   drawing: Paths,
-  operation: 'keep' | 'remove',
+  operation: 'keep' | 'remove' | 'replace',
   kerf: number,
 ): ReceiptPiece[] {
   const region = combine(available.flat(), drawing, 'intersection')
@@ -45,6 +45,9 @@ export function editReceiptSelection(
       .filter((rings: Paths) => area(rings) > 0.01)
       .map((rings: Paths) => ({ ...normalized(rings), board, uid: crypto.randomUUID() }))
 
+  if (operation === 'replace') {
+    return [...selected.filter((piece) => piece.board !== board), ...asPieces(region)]
+  }
   if (operation === 'remove') {
     if (!touched.length) throw new Error('Нарисуйте вырез на синем остатке.')
     const removed = grow(region, kerf)
@@ -61,4 +64,21 @@ export function editReceiptSelection(
   const added = asPieces(combine(region, protectedStock, 'difference'))
   if (!added.length) throw new Error('Для этой области недостаточно места с учётом пропила.')
   return [...kept, ...added]
+}
+
+export function splitStockItem(item: Stock): Stock[] {
+  if (!item.contour?.length) return [item]
+  const pieces = components(outline(item)).sort((a, b) => area(b) - area(a))
+  if (!pieces.length) throw Error('В остатке нет материала.')
+  if (pieces.length === 1) return [item]
+  return pieces.map((piece, index) => {
+    const { w, h, contour } = normalized(piece)
+    return {
+      ...item,
+      id: index === 0 ? item.id : 'О-' + crypto.randomUUID().slice(0, 8),
+      w,
+      h,
+      contour,
+    }
+  })
 }

@@ -1,3 +1,6 @@
+import type { Board, Paths, Point, Rect } from './types'
+import { errorMessage } from './types'
+import type { OutlineShape } from './contours'
 import { SizeTag, measureText, extentText } from './Measures'
 import { useAreaSelection, AreaOverlay, AreaControls } from './AreaSelection'
 import React, { useMemo, useRef, useState } from 'react'
@@ -7,6 +10,7 @@ import {
   box,
   combine,
   components,
+  grow,
   normalized,
   outline,
   oval,
@@ -17,39 +21,80 @@ import { readSVG } from './vectorImport'
 import { Scissors } from 'lucide-react'
 
 const modes = ['Выбрать', 'Прямоугольник', 'Окружность', 'Эллипс', 'Многоугольник']
-const pathAt = (paths, i, fn) => paths.map((r, j) => (i === j ? r.map(fn) : r))
-export function Vector({ initial, apply, cancel, boardView, applyLabel = 'Применить контур' }) {
-  const [paths, Paths] = useState(() =>
-    initial ? combine(outline({ ...initial, x: 0, y: 0 })) : [],
+type DragAction = 'move' | 'scale' | 'rotate' | 'node'
+interface Drag {
+  ring: number
+  action: DragAction
+  idx: number | null
+  indices: number[]
+  start: Point
+  bb: Rect
+  degrees?: number
+}
+type VectorShape = Rect & { contour: Paths; shape: 'Контур' }
+interface VectorProps {
+  initial?: OutlineShape
+  initialPaths?: Paths
+  cutOnly?: boolean
+  boardView?: Board & { available: Paths[] }
+  kerf?: number
+  applyLabel?: string
+  apply: (shape: VectorShape) => void | Promise<void>
+  cancel?: () => void
+}
+const pathAt = (paths: Paths, i: number, fn: (point: Point, index: number) => Point) =>
+  paths.map((r, j) => (i === j ? r.map(fn) : r))
+export function Vector({
+  initial,
+  initialPaths,
+  cutOnly = false,
+  apply,
+  cancel,
+  boardView,
+  kerf = 0,
+  applyLabel = 'Применить контур',
+}: VectorProps) {
+  const [paths, Paths] = useState<Paths>(() =>
+    initialPaths
+      ? combine(initialPaths)
+      : initial
+        ? combine(outline({ ...initial, x: 0, y: 0 }))
+        : [],
   )
-  const [tool, Tool] = useState(initial ? 'Выбрать' : 'Прямоугольник'),
-    [points, Points] = useState([]),
-    [op, Op] = useState('union'),
-    [hist, Hist] = useState([]),
+  const [saving, setSaving] = useState(false)
+  const [tool, Tool] = useState(initial || initialPaths?.length ? 'Выбрать' : 'Прямоугольник'),
+    [points, Points] = useState<Point[]>([]),
+    [op, Op] = useState<'union' | 'difference'>('union'),
+    [hist, Hist] = useState<Paths[]>([]),
     [err, E] = useState('')
-  const [width, W] = useState(+boardView?.w || +initial?.w || 500),
-    [height, H] = useState(+boardView?.h || +initial?.h || 350)
+  const [width, W] = useState(boardView?.w || Number(initial?.w) || 500),
+    [height, H] = useState(boardView?.h || Number(initial?.h) || 350)
   const [lens, Lens] = useState(1),
-    [pan, Pan] = useState([0, 0]),
+    [pan, Pan] = useState<Point>([0, 0]),
     [hand, Hand] = useState(false),
-    handDrag = useRef(null)
+    handDrag = useRef<{ x: number; y: number; pan: Point; scale: number } | null>(null)
   const vw = (width * 1.16) / lens,
     vh = (height * 1.16) / lens,
-    camera = [(width - vw) / 2 + pan[0], (height - vh) / 2 + pan[1], vw, vh]
-  const [selected, Select] = useState(null),
-    [preview, Preview] = useState(null),
-    [cursor, Cursor] = useState(null)
+    camera: [number, number, number, number] = [
+      (width - vw) / 2 + pan[0],
+      (height - vh) / 2 + pan[1],
+      vw,
+      vh,
+    ]
+  const [selected, Select] = useState<number | null>(null),
+    [preview, Preview] = useState<Paths | null>(null),
+    [cursor, Cursor] = useState<Point | null>(null)
   const [dimA, DA] = useState(''),
     [dimB, DB] = useState('')
-  const cut = useAreaSelection(),
+  const cut = useAreaSelection(cutOnly),
     [turn, Turn] = useState('0')
-  const ref = useRef(),
-    drag = useRef(),
-    frame = useRef()
+  const ref = useRef<SVGSVGElement>(null),
+    drag = useRef<Drag | null>(null),
+    frame = useRef(0)
   const groups = useMemo(() => components(paths), [paths])
   const displayed = preview || paths
-  const round = (n) => Math.round(n * 100) / 100
-  function save(next) {
+  const round = (n: number) => Math.round(n * 100) / 100
+  function save(next: Paths) {
     Hist((h) => [...h.slice(-29), paths])
     Paths(next)
     Points([])
@@ -58,17 +103,19 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
     Select(null)
     E('')
   }
-  function append(r) {
-    save(combine(paths, combine(r, [], 'union', true), op))
+  function append(r: Paths) {
+    const region = combine(r, [], 'union', true)
+    if (op === 'difference') cutRegion(region)
+    else save(combine(paths, region))
   }
-  function coord(e) {
+  function coord(e: React.PointerEvent<SVGElement>): Point {
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      ref.current.getScreenCTM().inverse(),
+      ref.current!.getScreenCTM()!.inverse(),
     )
     return [round(pt.x), round(pt.y)]
   }
-  function snapped(q) {
-    const tolerance = 7 / ref.current.getScreenCTM().a
+  function snapped(q: Point) {
+    const tolerance = 7 / ref.current!.getScreenCTM()!.a
     let dist = tolerance,
       best = q
     for (const ring of [...paths, points])
@@ -81,7 +128,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
       }
     return best
   }
-  function primitive(a, b) {
+  function primitive(a: Point, b: Point) {
     if (tool === 'Окружность') {
       const r = Math.hypot(a[0] - b[0], a[1] - b[1])
       return oval(a[0] - r, a[1] - r, 2 * r, 2 * r)
@@ -122,7 +169,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           : box(x, y, a, b),
     )
   }
-  function down(e) {
+  function down(e: React.PointerEvent<SVGSVGElement>) {
     if (cut.active) return
     if (tool === 'Выбрать') {
       Select(null)
@@ -140,11 +187,17 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
     const shape = primitive(points[0], q)
     if (area(shape) > 0.01) append(shape)
   }
-  function begin(e, ring, action, idx = null, indices = [ring]) {
+  function begin(
+    e: React.PointerEvent<SVGElement>,
+    ring: number,
+    action: DragAction,
+    idx: number | null = null,
+    indices = [ring],
+  ) {
     if (tool !== 'Выбрать') return
     e.stopPropagation()
     Select(ring)
-    ref.current.setPointerCapture(e.pointerId)
+    ref.current!.setPointerCapture(e.pointerId)
     drag.current = {
       ring,
       action,
@@ -152,10 +205,9 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
       indices,
       start: coord(e),
       bb: bounds(indices.map((i) => paths[i])),
-      moved: false,
     }
   }
-  function transform(d, q) {
+  function transform(d: Drag, q: Point): Paths {
     const [dx, dy] = q.map((v, i) => v - d.start[i])
     if (d.action === 'rotate') {
       const cx = d.bb.x + d.bb.w / 2,
@@ -185,19 +237,18 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
         : r,
     )
   }
-  function move(e) {
+  function move(e: React.PointerEvent<SVGSVGElement>) {
     if (cut.active) return
     const q = coord(e),
       d = drag.current
     cancelAnimationFrame(frame.current)
     frame.current = requestAnimationFrame(() => {
       if (d && drag.current === d) {
-        d.moved = true
         Preview(transform(d, q))
       } else if (points.length) Cursor(snapped(q))
     })
   }
-  function end(e) {
+  function end(e: React.PointerEvent<SVGSVGElement>) {
     const d = drag.current
     drag.current = null
     cancelAnimationFrame(frame.current)
@@ -220,11 +271,11 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
       }
     } else Preview(null)
   }
-  const ringIndex = (r) =>
+  const ringIndex = (r: Point[]) =>
     paths.findIndex(
       (path) => path.length === r.length && path.some(([x, y]) => x === r[0][0] && y === r[0][1]),
     )
-  const extrema = (r) => {
+  const extrema = (r: Point[]) => {
     const values = [Infinity, -Infinity, Infinity, -Infinity],
       ids = [0, 0, 0, 0]
     r.forEach(([x, y], j) => {
@@ -236,17 +287,17 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
     })
     return new Set(ids)
   }
-  const groupFor = (i) => groups.find((g) => g.some((r) => ringIndex(r) === i))
-  const indices = (i) => {
+  const groupFor = (i: number) => groups.find((g) => g.some((r) => ringIndex(r) === i))
+  const indices = (i: number) => {
     const g = groupFor(i)
     return g && ringIndex(g[0]) === i ? g.map(ringIndex) : [i]
   }
-  const ring = displayed[selected],
+  const ring = selected === null ? undefined : displayed[selected],
     extreme = ring ? extrema(ring) : new Set(),
-    bb = ring && bounds(indices(selected).map((i) => displayed[i])),
+    bb = selected !== null && ring && bounds(indices(selected).map((i) => displayed[i])),
     rad = Math.max(width, height) / 105
-  function cutRegion(region) {
-    const result = combine(paths, region, 'difference')
+  function cutRegion(region: Paths) {
+    const result = combine(paths, grow(region, kerf), 'difference')
     if (Math.abs(area(paths) - area(result)) < 0.01) {
       E('Выделите участок с материалом.')
       return
@@ -259,13 +310,13 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
     cut.cancel()
   }
   function rotateSelected() {
-    if (!ring || !turn.trim() || !Number.isFinite(+turn)) return
+    if (selected === null || !ring || !turn.trim() || !Number.isFinite(+turn)) return
     const ids = indices(selected),
       b = bounds(ids.map((i) => paths[i])),
       cx = b.x + b.w / 2,
       cy = b.y + b.h / 2,
       t = (Number(turn) * Math.PI) / 180
-    const rotated = paths.map((r, i) =>
+    const rotated: Paths = paths.map((r, i) =>
       ids.includes(i)
         ? r.map(([x, y]) => [
             cx + (x - cx) * Math.cos(t) - (y - cy) * Math.sin(t),
@@ -289,13 +340,14 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
       Points(points.slice(0, -1))
       return
     }
-    Paths(hist.at(-1))
+    if (!hist.length) return
+    Paths(hist[hist.length - 1])
     Hist(hist.slice(0, -1))
     Select(null)
   }
   return (
     <div className="vector">
-      <h3>Редактор контура</h3>
+      {!cutOnly && <h3>Редактор контура</h3>}
       {!cut.active && (
         <button
           type="button"
@@ -315,36 +367,43 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
         </button>
       )}
       {cut.active && <AreaControls tool={cut} label="Вырезать выделенное" apply={cutRegion} />}
-      <div className="vectorTools" hidden={cut.active}>
-        <select
-          aria-label="Инструмент фигуры"
-          value={tool}
-          onChange={(e) => {
-            Tool(e.target.value)
-            Points([])
-            Cursor(null)
-            Select(null)
-          }}
-        >
-          {modes.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-        {tool !== 'Выбрать' && (
+      {!cutOnly && (
+        <div className="vectorTools" hidden={cut.active}>
           <select
-            aria-label="Операция с материалом"
-            value={op}
-            onChange={(e) => Op(e.target.value)}
+            aria-label="Инструмент фигуры"
+            value={tool}
+            onChange={(e) => {
+              Tool(e.target.value)
+              Points([])
+              Cursor(null)
+              Select(null)
+            }}
           >
-            <option value="union">Добавить материал</option>
-            <option value="difference">Вырезать отверстие</option>
+            {modes.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
           </select>
-        )}
-        <button type="button" disabled={!hist.length && !points.length} onClick={undo}>
-          Отменить шаг
+          {tool !== 'Выбрать' && (
+            <select
+              aria-label="Операция с материалом"
+              value={op}
+              onChange={(e) => Op(e.target.value === 'difference' ? 'difference' : 'union')}
+            >
+              <option value="union">Добавить материал</option>
+              <option value="difference">Вырезать отверстие</option>
+            </select>
+          )}
+          <button type="button" disabled={!hist.length && !points.length} onClick={undo}>
+            Отменить шаг
+          </button>
+        </div>
+      )}
+      {cutOnly && hist.length > 0 && !cut.active && (
+        <button type="button" onClick={undo}>
+          Отменить вырез
         </button>
-      </div>
-      <p hidden={cut.active}>
+      )}
+      <p hidden={cut.active || cutOnly}>
         {tool === 'Выбрать'
           ? 'Потяните за заливку, чтобы переместить фигуру. Узлы изменяют контур, квадратная ручка — размер. Пунктиром показаны редактируемые отверстия.'
           : tool === 'Окружность'
@@ -391,12 +450,12 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           if (!hand) return
           e.stopPropagation()
           e.preventDefault()
-          ref.current.setPointerCapture(e.pointerId)
+          ref.current!.setPointerCapture(e.pointerId)
           handDrag.current = {
             x: e.clientX,
             y: e.clientY,
             pan,
-            scale: ref.current.getScreenCTM().a,
+            scale: ref.current!.getScreenCTM()!.a,
           }
         }}
         onPointerMoveCapture={(e) => {
@@ -414,7 +473,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
         }}
         style={{ touchAction: 'none' }}
         viewBox={camera.join(' ')}
-        onPointerDown={down}
+        onPointerDown={cutOnly ? undefined : down}
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={() => {
@@ -442,7 +501,8 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           vectorEffect="non-scaling-stroke"
           pointerEvents="none"
         />
-        {tool === 'Выбрать' &&
+        {!cutOnly &&
+          tool === 'Выбрать' &&
           !preview &&
           groups.map((g, i) => (
             <g key={i}>
@@ -467,7 +527,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
               ))}
             </g>
           ))}
-        {tool === 'Выбрать' && ring && (
+        {tool === 'Выбрать' && selected !== null && bb && ring && (
           <g>
             <rect
               x={bb.x}
@@ -557,7 +617,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           <circle key={i} cx={x} cy={y} r={rad * 0.7} fill="#b5501e" />
         ))}
         <SizeTag
-          point={cursor || points.at(-1)}
+          point={cursor || points.at(-1) || null}
           extent={camera}
           text={
             !cut.active && points.length && cursor ? measureText(tool, points.at(-1), cursor) : ''
@@ -574,7 +634,13 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
             }
           />
         )}
-        {cut.active && <AreaOverlay tool={cut} extent={camera} readoutExtent={camera} />}
+        {cut.active && (
+          <AreaOverlay
+            tool={cut}
+            extent={[camera[0] - vw, camera[1] - vh, 3 * vw, 3 * vh]}
+            readoutExtent={camera}
+          />
+        )}
       </svg>
       {ring && !cut.active && (
         <div className="vectorTools">
@@ -613,7 +679,7 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           </button>
         </div>
       )}
-      {!boardView && (
+      {!cutOnly && !boardView && (
         <div className="dimensions">
           <label>
             Поле по X, мм
@@ -625,28 +691,30 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
           </label>
         </div>
       )}
-      <label>
-        Импорт контура SVG
-        <input
-          type="file"
-          accept=".svg,image/svg+xml"
-          onChange={async (e) => {
-            try {
-              const f = e.target.files[0]
-              if (!f) return
-              const q = normalized(readSVG(await f.text()))
-              save(outline({ ...q, x: 0, y: 0 }))
-              if (!boardView) {
-                W(Math.ceil(q.w))
-                H(Math.ceil(q.h))
+      {!cutOnly && (
+        <label>
+          Импорт контура SVG
+          <input
+            type="file"
+            accept=".svg,image/svg+xml"
+            onChange={async (e) => {
+              try {
+                const f = e.target.files?.[0]
+                if (!f) return
+                const q = normalized(readSVG(await f.text()))
+                save(outline({ ...q, x: 0, y: 0 }))
+                if (!boardView) {
+                  W(Math.ceil(q.w))
+                  H(Math.ceil(q.h))
+                }
+                Tool('Выбрать')
+              } catch (ex) {
+                E(errorMessage(ex))
               }
-              Tool('Выбрать')
-            } catch (ex) {
-              E(ex.message)
-            }
-          }}
-        />
-      </label>
+            }}
+          />
+        </label>
+      )}
       {err && <p role="alert">{err}</p>}
       <footer>
         {cancel && (
@@ -657,13 +725,25 @@ export function Vector({ initial, apply, cancel, boardView, applyLabel = 'При
         <button
           type="button"
           className="primary"
-          disabled={!area(paths) || points.length > 0 || cut.active}
-          onClick={() => {
+          disabled={
+            saving || !area(paths) || points.length > 0 || cut.active || (cutOnly && !hist.length)
+          }
+          onClick={async () => {
+            setSaving(true)
             try {
               const { x, y, w, h, contour } = normalized(paths)
-              apply({ ...(boardView ? { x, y } : {}), w, h, contour, shape: 'Контур' })
+              await apply({
+                x: boardView ? x : 0,
+                y: boardView ? y : 0,
+                w,
+                h,
+                contour,
+                shape: 'Контур',
+              })
             } catch (ex) {
-              E(ex.message)
+              E(errorMessage(ex))
+            } finally {
+              setSaving(false)
             }
           }}
         >

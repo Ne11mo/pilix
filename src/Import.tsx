@@ -1,17 +1,21 @@
+import type { Part, CalculationInput } from './types'
+import { errorMessage } from './types'
 import { workbook } from './workbook'
 import { Vector } from './Vector'
 import React, { useState } from 'react'
 import { blank, bar } from './model'
 const fields = { name: 'Название', w: 'Длина / диаметр', h: 'Ширина', q: 'Количество' }
+type Field = keyof typeof fields
+const numericFields: Field[] = ['name', 'w', 'h', 'q']
 const columnFields = { ...fields, shape: 'Форма' }
-function csv(text) {
+function csv(text: string) {
   const sep = text.split(/\r?\n/)[0].includes('\t')
     ? '\t'
     : text.split(/\r?\n/)[0].includes(';')
       ? ';'
       : ','
-  let rows = [],
-    row = [],
+  let rows: string[][] = [],
+    row: string[] = [],
     v = '',
     quoted = false
   for (let i = 0; i < text.length; i++) {
@@ -34,15 +38,23 @@ function csv(text) {
   rows.push(row)
   return rows.filter((r) => r.some(Boolean))
 }
-export function Add({ s, apply, close }) {
+export function Add({
+  s,
+  apply,
+  close,
+}: {
+  s: CalculationInput
+  apply: (items: Part[]) => void
+  close: () => void
+}) {
   const [mode, M] = useState('Вручную'),
-    [rows, R] = useState([]),
-    [map, F] = useState([]),
+    [rows, R] = useState<string[][]>([]),
+    [map, F] = useState<string[]>([]),
     [err, E] = useState(''),
     [defaultShape, Shape] = useState('Прямоугольник'),
-    [manual, U] = useState([blank()])
+    [manual, U] = useState<Part[]>([blank()])
   const showWidth = !bar(s) && manual.some((p) => p.shape !== 'Круг')
-  function preview(data) {
+  function preview(data: string[][]) {
     const a = data.filter((r) => r.some((v) => String(v ?? '').trim()))
     if (a.length < 2) throw Error('Добавьте заголовки и хотя бы одну строку.')
     R(a)
@@ -73,11 +85,11 @@ export function Add({ s, apply, close }) {
           'w',
           ...(bar(s) || defaultShape === 'Круг' || map.includes('shape') ? [] : ['h']),
         ])
-          if (!map.includes(key)) throw Error('Выберите столбец «' + fields[key] + '».')
+          if (!map.includes(key)) throw Error('Выберите столбец «' + fields[key as Field] + '».')
         if (new Set(map.filter(Boolean)).size !== map.filter(Boolean).length)
           throw Error('Назначьте каждое поле только одному столбцу.')
         items = rows.slice(1).map((row, index) => {
-          const read = (k) => String(row[map.indexOf(k)] ?? '').trim()
+          const read = (k: keyof typeof columnFields) => String(row[map.indexOf(k)] ?? '').trim()
           const shapeValue = map.includes('shape')
             ? read('shape').toLowerCase()
             : defaultShape.toLowerCase()
@@ -88,7 +100,7 @@ export function Add({ s, apply, close }) {
             !['прямоугольник', 'прямоугольная', 'rectangle'].includes(shapeValue)
           )
             throw Error('Строка ' + (index + 2) + ': укажите форму детали.')
-          const num = (k) => Number(read(k).replace(',', '.'))
+          const num = (k: Field) => Number(read(k).replace(',', '.'))
           return {
             ...blank(),
             name: read('name'),
@@ -103,7 +115,7 @@ export function Add({ s, apply, close }) {
       apply(items)
       close()
     } catch (e) {
-      E(e.message)
+      E(errorMessage(e))
     }
   }
   return (
@@ -132,7 +144,7 @@ export function Add({ s, apply, close }) {
               apply([{ ...blank(), ...shape }])
               close()
             } catch (ex) {
-              E(ex.message)
+              E(errorMessage(ex))
             }
           }}
         />
@@ -159,7 +171,11 @@ export function Add({ s, apply, close }) {
                           aria-label="Форма новой детали"
                           value={p.shape}
                           onChange={(e) =>
-                            U(manual.map((r, j) => (j === i ? { ...r, shape: e.target.value } : r)))
+                            U(
+                              manual.map((r, j) =>
+                                j === i ? { ...r, shape: e.target.value as Part['shape'] } : r,
+                              ),
+                            )
                           }
                         >
                           <option>Прямоугольник</option>
@@ -167,7 +183,7 @@ export function Add({ s, apply, close }) {
                         </select>
                       </td>
                     )}
-                    {Object.keys(fields)
+                    {numericFields
                       .filter((k) => showWidth || k !== 'h')
                       .map((k) => (
                         <td key={k}>
@@ -177,7 +193,7 @@ export function Add({ s, apply, close }) {
                                 k === 'w' && p.shape === 'Круг' ? 'Диаметр, мм' : fields[k]
                               }
                               type={k === 'name' ? 'text' : 'number'}
-                              value={p.shape === 'Круг' && k === 'h' ? p.w : p[k]}
+                              value={p[k]}
                               onChange={(e) =>
                                 U(
                                   manual.map((r, j) =>
@@ -214,11 +230,11 @@ export function Add({ s, apply, close }) {
               accept=".csv,.xlsx,.tsv"
               onChange={async (e) => {
                 try {
-                  const f = e.target.files[0]
+                  const f = e.target.files?.[0]
                   if (f) preview(/\.xlsx$/i.test(f.name) ? await workbook(f) : csv(await f.text()))
                 } catch (ex) {
                   R([])
-                  E(ex.message)
+                  E(errorMessage(ex))
                 }
               }}
             />
@@ -231,7 +247,7 @@ export function Add({ s, apply, close }) {
                   preview(csv(e.target.value))
                 } catch (ex) {
                   R([])
-                  E(ex.message)
+                  E(errorMessage(ex))
                 }
               }}
             />

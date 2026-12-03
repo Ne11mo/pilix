@@ -1,3 +1,26 @@
+import type {
+  Board,
+  Order,
+  ShopState,
+  Stock,
+  Kind,
+  Format,
+  Paths,
+  Point,
+  Part,
+  PlacedPart,
+} from './types'
+import type { LucideIcon } from 'lucide-react'
+type PieceDrag = { mode: 'piece'; sx: number; sy: number; p: PlacedPart; dx: number; dy: number }
+type ViewDrag = {
+  mode: 'hand' | 'orbit'
+  x: number
+  y: number
+  pan: Point
+  angle: number
+  tilt: number
+}
+type Pointer = React.PointerEvent<Element>
 import { LiveRotation } from './LiveRotation'
 import { layoutKey } from './manualRotation'
 import { InstanceRotation } from './InstanceRotation'
@@ -35,10 +58,11 @@ import {
 import { sample, bar, dims } from './model'
 import { Drawing, colors } from './Map'
 import { Add } from './Import'
-import { presets, modeHint, chooseBlank } from './stockModes'
+import { presets, modeHint, chooseBlank, selectStock } from './stockModes'
 import {
   storageKey as key,
   load,
+  readSession,
   changeProject,
   fresh,
   finishOrder,
@@ -50,7 +74,17 @@ import { fits } from './geometry'
 import { Orbit } from './Orbit'
 import { Dashboard } from './Dashboard'
 import { Source } from './Source'
-function Icon({ icon: I, title, onClick, on }) {
+function Icon({
+  icon: I,
+  title,
+  onClick,
+  on,
+}: {
+  icon: LucideIcon
+  title: string
+  onClick: () => void
+  on?: boolean
+}) {
   return (
     <button
       className="icon"
@@ -64,10 +98,10 @@ function Icon({ icon: I, title, onClick, on }) {
     </button>
   )
 }
-function Modal({ children, close }) {
-  const ref = useRef()
+function Modal({ children, close }: { children: React.ReactNode; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    ref.current.showModal()
+    ref.current?.showModal()
   }, [])
   return (
     <dialog ref={ref} onCancel={close}>
@@ -76,10 +110,11 @@ function Modal({ children, close }) {
     </dialog>
   )
 }
-function dxf(board, s) {
-  let a = ['0', 'SECTION', '2', 'ENTITIES']
-  const entity = (type, layer, ...data) => a.push(0, type, 8, layer, ...data)
-  const rect = (x, y, w, h, layer) => {
+function dxf(board: Board) {
+  const a: (string | number)[] = ['0', 'SECTION', '2', 'ENTITIES']
+  const entity = (type: string, layer: string, ...data: number[]) =>
+    a.push(0, type, 8, layer, ...data)
+  const rect = (x: number, y: number, w: number, h: number, layer: string) => {
     const pts = [
       [x, y],
       [x + w, y],
@@ -91,19 +126,19 @@ function dxf(board, s) {
       entity('LINE', layer, 10, x1, 20, y1, 11, x2, 21, y2)
     })
   }
-  function loops(paths, layer) {
+  function loops(paths: Paths, layer: string) {
     for (const ring of paths)
       for (let i = 0; i < ring.length; i++) {
         const [x, y] = ring[i],
           [u, v] = ring[(i + 1) % ring.length]
-        entity('LINE', layer, 10, x, 20, s.h - y, 11, u, 21, s.h - v)
+        entity('LINE', layer, 10, x, 20, board.h - y, 11, u, 21, board.h - v)
       }
   }
   if (board.contour) loops(outline(board), 'STOCK')
-  else if (board.disc) entity('CIRCLE', 'STOCK', 10, s.w / 2, 20, s.h / 2, 40, s.w / 2)
-  else rect(0, 0, +s.w, +s.h, 'STOCK')
+  else if (board.disc) entity('CIRCLE', 'STOCK', 10, board.w / 2, 20, board.h / 2, 40, board.w / 2)
+  else rect(0, 0, +board.w, +board.h, 'STOCK')
   for (const p of board.parts) {
-    const y = s.h - p.y - p.h
+    const y = board.h - p.y - p.h
     if (p.contour) loops(outline(p), 'PARTS')
     else if (p.circle) entity('CIRCLE', 'PARTS', 10, p.x + p.w / 2, 20, y + p.h / 2, 40, p.w / 2)
     else rect(p.x, y, p.w, p.h, 'PARTS')
@@ -119,21 +154,21 @@ function dxf(board, s) {
 }
 export default function App() {
   const [s, S] = useState(load),
-    [page, P] = useState(0),
+    [page, P] = useState(() => (s.source && !s.completed ? -1 : 0)),
     [three, T] = useState(false),
     [labels, L] = useState(true),
     [nums, N] = useState(false),
-    [active, A] = useState(null),
+    [active, A] = useState<string | null>(null),
     [modal, M] = useState(() => (location.hash === '#archive-map' ? 'history' : '')),
     [dark, D] = useState(() => localStorage.getItem('pilix-dark') === '1'),
     [hide, H] = useState(() => innerWidth < 820),
     [wide, W] = useState(400),
     [zoom, Z] = useState(1),
-    [pan, Y] = useState([0, 0]),
+    [pan, Y] = useState<Point>([0, 0]),
     [saved, Q] = useState(true)
   const [showCatalog, Catalog] = useState(!location.hash || location.hash === '#orders')
-  const catalog = showCatalog || !s.parts
-  const [deletion, setDeletion] = useState(null)
+  const catalog = showCatalog || s.emptyCatalog
+  const [deletion, setDeletion] = useState<Order | null>(null)
   const { calc, busy } = useCalculation(s, !catalog)
   const [printing, Print] = useState(false)
   useEffect(() => {
@@ -157,20 +192,20 @@ export default function App() {
     [tool, Tool] = useState('piece'),
     [angle, Angle] = useState(28),
     [tilt, Tilt] = useState(36),
-    [ghost, Ghost] = useState(null),
+    [ghost, Ghost] = useState<(PlacedPart & { valid: boolean }) | null>(null),
     [notice, Notice] = useState('')
-  const [liveUid, Live] = useState(null)
-  const pendingTurn = useRef(null)
+  const [liveUid, Live] = useState<string | null>(null)
+  const pendingTurn = useRef<string | null>(null)
   useEffect(() => {
     Live(pendingTurn.current)
     pendingTurn.current = null
   }, [editor, page, three, s.source, tool])
   const space = useRef(false),
-    drag = useRef(null),
-    svg = useRef(),
-    viewport = useRef(),
+    drag = useRef<PieceDrag | ViewDrag | null>(null),
+    svg = useRef<SVGSVGElement>(null),
+    viewport = useRef<HTMLDivElement>(null),
     serial = useRef(localStorage.getItem(key))
-  function navigate(open) {
+  function navigate(open: boolean) {
     Catalog(false)
     location.hash = open ? 'editor' : 'order'
     Editor(open)
@@ -187,14 +222,12 @@ export default function App() {
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
   }, [])
-  const edit = (k, v) =>
-      S((prev) => ({
-        ...prev,
-        [k]: v,
-        ...(prev.source && ['w', 'h', 't', 'material'].includes(k) ? { source: null } : {}),
-      })),
+  const edit = <K extends keyof Order>(k: K, v: Order[K]) =>
+      S((prev) =>
+        prev.source && ['w', 'h', 't', 'kind', 'material'].includes(k) ? prev : { ...prev, [k]: v },
+      ),
     part = React.useCallback(
-      (id, k, v) =>
+      (id: string, k: keyof Part, v: string | number) =>
         S((prev) => ({
           ...prev,
           parts: prev.parts.map((p) => (p.id === id ? { ...p, [k]: v } : p)),
@@ -202,7 +235,7 @@ export default function App() {
       [],
     )
   const remove = React.useCallback(
-    (id) => S((prev) => ({ ...prev, parts: prev.parts.filter((p) => p.id !== id) })),
+    (id: string) => S((prev) => ({ ...prev, parts: prev.parts.filter((p) => p.id !== id) })),
     [],
   )
   useEffect(() => {
@@ -214,7 +247,7 @@ export default function App() {
       const latest = localStorage.getItem(key)
       if (latest !== serial.current && latest) {
         serial.current = latest
-        S(JSON.parse(latest))
+        S(readSession(latest))
         return
       }
       const value = JSON.stringify(s)
@@ -226,17 +259,17 @@ export default function App() {
     }
   }, [s])
   useEffect(() => {
-    const sync = (e) => {
+    const sync = (e: StorageEvent) => {
       if (e.key === key && e.newValue && e.newValue !== serial.current) {
         serial.current = e.newValue
-        S(JSON.parse(e.newValue))
+        S(readSession(e.newValue))
       }
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [])
   async function commitSession(
-    update,
+    update: (state: ShopState) => ShopState,
     conflict = 'Данные изменились. Проверьте их и повторите действие.',
   ) {
     const before = JSON.stringify(s)
@@ -251,7 +284,7 @@ export default function App() {
     if (navigator.locks) await navigator.locks.request(key, apply)
     else apply()
   }
-  async function complete(returns) {
+  async function complete(returns: Stock[]) {
     await commitSession(
       (current) => finishOrder(current, calc.boards, returns),
       'Заказ изменился. Закройте приёмку и проверьте актуальную карту.',
@@ -259,18 +292,19 @@ export default function App() {
     M('')
     navigate(false)
   }
-  async function createOrder(name) {
+  async function createOrder(name: string) {
     await commitSession((current) => fresh(current, name))
     P(0)
     M('source')
     navigate(true)
   }
   async function confirmOrderDeletion() {
+    if (!deletion) return
     await commitSession((current) => deleteOrder(current, deletion))
     setDeletion(null)
     orders()
   }
-  async function removeStock(item) {
+  async function removeStock(item: Stock) {
     await commitSession((current) => deleteRemnant(current, item))
     if (s.source === item.id && !s.completed) {
       P(0)
@@ -278,54 +312,48 @@ export default function App() {
       Ghost(null)
     }
   }
-  async function storeItem(item, original) {
+  async function storeItem(item: Stock, original: Stock | null, extra: Stock[] = []) {
     await commitSession((current) => {
       if (original && !current.inventory.includes(original))
         throw Error('Остаток изменился. Откройте его на складе ещё раз.')
-      const update = (order) =>
+      const update = <T extends Order>(order: T): T =>
         !order.completed && order.source === item.id
-          ? { ...order, kind: item.kind, w: item.w, h: item.h, t: item.t, material: item.mat }
+          ? {
+              ...order,
+              kind: item.kind,
+              w: item.w,
+              h: item.h,
+              t: item.t,
+              material: item.mat,
+              positions: {},
+              manualBase: null,
+            }
           : order
       return {
         ...update(current),
         projects: current.projects.map(update),
         inventory: original
-          ? current.inventory.map((row) => (row === original ? item : row))
-          : [...current.inventory, item],
+          ? [...current.inventory.map((row) => (row === original ? item : row)), ...extra]
+          : [...current.inventory, item, ...extra],
       }
     })
+    if (original && original.id === s.source && !s.completed) {
+      P(-1)
+      Live(null)
+      Ghost(null)
+      fit()
+    }
   }
-  function pick(item) {
+  function pick(item: Stock | null) {
     M('')
     navigate(true)
     H(false)
     P(-1)
     S((current) => {
       const prev =
-        current.completed || !current.parts ? fresh(current, nextOrderName(current)) : current
-      return item
-        ? {
-            ...prev,
-            blankFormats: prev.source
-              ? prev.blankFormats
-              : { ...prev.blankFormats, [prev.kind]: [prev.w, prev.h, prev.t] },
-            source: item.id,
-            purchase: {
-              w: prev.source ? prev.purchase?.w || prev.w : prev.w,
-              h: ['Кругляк', 'Профиль'].includes(item.kind)
-                ? item.h
-                : prev.source
-                  ? prev.purchase?.h || prev.h
-                  : prev.h,
-            },
-            positions: {},
-            material: item.mat,
-            w: item.w,
-            h: item.h,
-            t: item.t,
-            kind: item.kind,
-          }
-        : chooseBlank(prev)
+        current.completed || current.emptyCatalog ? fresh(current, nextOrderName(current)) : current
+      if (!item) return chooseBlank(prev)
+      return selectStock(prev, item)
     })
   }
   const fit = () => {
@@ -336,12 +364,14 @@ export default function App() {
   }
   useEffect(() => {
     fit()
-  }, [s.w, s.h, s.kind, three, page])
+  }, [s.w, s.h, s.kind, s.source, three, page])
   useEffect(() => {
-    function down(e) {
+    function down(e: KeyboardEvent) {
       if (
         e.code === 'Space' &&
-        !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)
+        !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(
+          e.target instanceof Element ? e.target.tagName : '',
+        )
       ) {
         space.current = true
         e.preventDefault()
@@ -360,9 +390,10 @@ export default function App() {
     }
   }, [])
   const source = s.inventory.find((i) => i.id === s.source)
-  const stocked = source && {
+  const stocked: Board | undefined = source && {
     id: source.id,
     stock: true,
+    signature: '',
     disc: source.shape === 'Круг',
     contour: source.contour,
     w: +source.w,
@@ -373,24 +404,41 @@ export default function App() {
     used: 0,
   }
   const inspect = editor && !s.completed && stocked && (page === -1 || !calc.boards.length)
-  const emptyBlank =
+  const emptyBlank: Board | null =
     !catalog && editor && !busy && !s.completed && !s.parts.length && +s.w > 0 && +s.h > 0
-      ? { id: s.kind + ' 1', w: +s.w, h: +s.h, parts: [], cuts: [], free: [], used: 0 }
+      ? {
+          id: s.kind + ' 1',
+          signature: '',
+          w: +s.w,
+          h: +s.h,
+          parts: [],
+          cuts: [],
+          free: [],
+          used: 0,
+        }
       : null
   const board = inspect
     ? calc.boards.find((b) => b.stock) || stocked
     : calc.boards[Math.max(0, Math.min(page, calc.boards.length - 1))] || emptyBlank
   const view = board
-      ? { ...s, boundary: board.contour, disc: board.disc, w: board.w, h: board.h }
+      ? {
+          ...s,
+          ...(board.stock && source && !s.completed ? { kind: source.kind, t: source.t } : {}),
+          boundary: board.contour,
+          disc: board.disc,
+          w: board.w,
+          h: board.h,
+        }
       : s,
     area = calc.actual?.total || 0,
     used = calc.actual?.used || 0,
     long = bar(s)
-  function stock(kind, dim) {
-    S((prev) => chooseBlank(prev, kind, dim))
+  function stock(kind: Kind, dim?: Format) {
+    if (s.source) return
+    S((prev) => (prev.source ? prev : chooseBlank(prev, kind, dim)))
     fit()
   }
-  const number = (k, title) => (
+  const number = (k: 'k' | 'm' | 'w' | 'h' | 't', title: string) => (
     <label
       key={k}
       title={
@@ -411,14 +459,16 @@ export default function App() {
     </label>
   )
   const remainingArea = Math.max(0, area - used)
-  function mapPoint(e) {
-    return new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current.getScreenCTM().inverse())
+  function mapPoint(e: Pointer) {
+    return new DOMPoint(e.clientX, e.clientY).matrixTransform(
+      svg.current!.getScreenCTM()!.inverse(),
+    )
   }
-  function startPiece(e, p) {
+  function startPiece(e: Pointer, p: PlacedPart) {
     if (tool !== 'piece' || space.current || three || e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
-    viewport.current.setPointerCapture(e.pointerId)
+    viewport.current?.setPointerCapture(e.pointerId)
     const at = mapPoint(e)
     drag.current = {
       mode: 'piece',
@@ -430,8 +480,12 @@ export default function App() {
     }
     Notice('')
   }
-  function startView(e) {
-    if (e.target.closest('button,.toolbar') || drag.current) return
+  function startView(e: Pointer) {
+    if (
+      (e.target instanceof Element && e.target.closest('button,input,select,label,.toolbar')) ||
+      drag.current
+    )
+      return
     const mode =
       three && tool === 'orbit' && !space.current
         ? 'orbit'
@@ -443,13 +497,13 @@ export default function App() {
     e.currentTarget.setPointerCapture(e.pointerId)
     drag.current = { mode, x: e.clientX, y: e.clientY, pan, angle, tilt }
   }
-  function position(e, d) {
+  function position(e: Pointer, d: PieceDrag) {
     const at = mapPoint(e)
     return { ...d.p, x: Math.round(at.x - d.dx), y: long ? 0 : Math.round(at.y - d.dy) }
   }
-  function motion(e) {
+  function motion(e: Pointer) {
     const d = drag.current
-    if (!d) return
+    if (!d || !board) return
     if (d.mode === 'piece') {
       const candidate = position(e, d)
       Ghost({ ...candidate, valid: fits(view, candidate, board.parts) })
@@ -462,11 +516,11 @@ export default function App() {
       Tilt(Math.max(8, Math.min(85, d.tilt + dy * 0.35)))
     } else Y([d.pan[0] + dx, d.pan[1] + dy])
   }
-  function finish(e) {
+  function finish(e: Pointer) {
     const d = drag.current
     drag.current = null
     Ghost(null)
-    if (d?.mode !== 'piece') return
+    if (d?.mode !== 'piece' || !board) return
     if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 3) {
       if (!long && !d.p.circle) Live(d.p.uid)
       return
@@ -482,7 +536,7 @@ export default function App() {
     edit('positions', { ...s.positions, [board.id]: { signature: board.signature, coords } })
     Notice('Положение сохранено')
   }
-  function turnFromList(uid) {
+  function turnFromList(uid: string) {
     const i = calc.boards.findIndex((b) => b.parts.some((p) => p.uid === uid))
     if (i < 0) return
     pendingTurn.current = page !== i || three || tool !== 'piece' ? uid : null
@@ -494,7 +548,9 @@ export default function App() {
     if (innerWidth < 820) H(true)
   }
   const livePiece = !three && tool === 'piece' && board?.parts.find((p) => p.uid === liveUid)
-  function saveRotation(piece) {
+  function saveRotation(piece: PlacedPart) {
+    if (!board || piece.angle == null) return
+    const angle = piece.angle
     const index = Number(piece.uid.split('/').at(-1))
     const boards = calc.boards.map((b) =>
       b.id !== board.id
@@ -511,9 +567,7 @@ export default function App() {
       ...s,
       positions: {},
       parts: s.parts.map((p) =>
-        p.id === piece.id
-          ? { ...p, instanceAngles: { ...p.instanceAngles, [index]: piece.angle } }
-          : p,
+        p.id === piece.id ? { ...p, instanceAngles: { ...p.instanceAngles, [index]: angle } } : p,
       ),
     }
     next.manualBase = { key: layoutKey(next), boards }
@@ -521,6 +575,9 @@ export default function App() {
     Live(null)
     Notice('Положение и угол сохранены')
   }
+  const instanceRow = modal.startsWith('instance:')
+    ? s.parts.find((p) => p.id === modal.slice(9).split('/')[0])
+    : undefined
   const tools = (
     <>
       <Icon
@@ -550,8 +607,13 @@ export default function App() {
       <Icon icon={Plus} title="Увеличить" onClick={() => Z(Math.min(6, zoom * 1.25))} />
       <Icon icon={Maximize} title="Вписать в экран" onClick={fit} />
       <i />
-      <Icon icon={Ruler} title="Размеры деталей" on={labels} onClick={() => L(!labels)} />{' '}
-      {!three && board?.cuts.length > 0 && (
+      <Icon
+        icon={Ruler}
+        title={three ? 'Размеры заготовки' : 'Размеры деталей'}
+        on={labels}
+        onClick={() => L(!labels)}
+      />{' '}
+      {!three && (board?.cuts.length ?? 0) > 0 && (
         <Icon icon={ListOrdered} title="Порядок прямых резов" on={nums} onClick={() => N(!nums)} />
       )}
     </>
@@ -570,7 +632,7 @@ export default function App() {
           open={(i) => {
             const selected = i >= 0 ? changeProject(s, i) : s
             if (i >= 0) S(selected)
-            P(0)
+            P(selected.source && !selected.completed ? -1 : 0)
             H(innerWidth < 820)
             navigate(!selected.completed)
             if (selected.completed) {
@@ -605,7 +667,7 @@ export default function App() {
           }}
         />
       ) : (
-        <div className="workspace" style={{ '--inspector': wide + 'px' }}>
+        <div className="workspace" style={{ '--inspector': wide + 'px' } as React.CSSProperties}>
           <header>
             <b className="brand">
               <Layers3 />
@@ -621,7 +683,7 @@ export default function App() {
               className="material"
               onClick={() => {
                 H(false)
-                document.querySelector('#material')?.focus()
+                document.querySelector<HTMLInputElement>('#material')?.focus()
               }}
             >
               {s.material} · {dims(s)[2]} мм
@@ -632,7 +694,9 @@ export default function App() {
             >
               <b>{((calc.actual?.eff || 0) * 100).toFixed(1)}%</b> с возвратом　{' '}
               <b>{calc.boards.length}</b> заг.　{' '}
-              <b>{long ? (remainingArea / s.h).toFixed(0) : (remainingArea / 1e6).toFixed(2)}</b>{' '}
+              <b>
+                {long ? (remainingArea / Number(s.h)).toFixed(0) : (remainingArea / 1e6).toFixed(2)}
+              </b>{' '}
               {long ? 'мм' : 'м²'} вне деталей
             </div>
             <Icon icon={dark ? Sun : Moon} title="Сменить тему" onClick={() => D(!dark)} />
@@ -660,15 +724,30 @@ export default function App() {
                   >
                     {s.source ? 'Со склада · ' + s.source : 'Новая заготовка / со склада'}
                   </button>
+                  {source && !source.reserved && !long && (
+                    <button className="cutoutStart" onClick={() => M('cut-stock')}>
+                      Вырезать из остатка
+                    </button>
+                  )}
                   <label>
                     Тип заготовки
-                    <select value={s.kind} onChange={(e) => stock(e.target.value)}>
+                    <select
+                      disabled={!!source}
+                      value={s.kind}
+                      onChange={(e) => stock(e.target.value as Kind)}
+                    >
                       {Object.keys(presets).map((v) => (
                         <option key={v}>{v}</option>
                       ))}
                     </select>
                   </label>
-                  <p className="modeHint">{modeHint[s.kind]}</p>
+                  <p className="modeHint">
+                    {source
+                      ? [source.shape ?? 'Прямоугольник', source.slot && 'Ячейка ' + source.slot]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : modeHint[s.kind]}
+                  </p>
                   <label>
                     Материал
                     <input
@@ -690,11 +769,12 @@ export default function App() {
                     </datalist>
                   </label>
                   <div className="dimensions">
-                    {number('w', 'Длина, мм')}
-                    {number('h', s.kind === 'Кругляк' ? 'Диаметр, мм' : 'Ширина, мм')}
+                    {number('w', source?.shape === 'Круг' && !long ? 'Диаметр, мм' : 'Длина, мм')}
+                    {!(source?.shape === 'Круг' && !long) &&
+                      number('h', s.kind === 'Кругляк' ? 'Диаметр, мм' : 'Ширина, мм')}
                     {s.kind !== 'Кругляк' && number('t', 'Толщина, мм')}
                   </div>
-                  {s.kind === 'Лист' && (
+                  {!s.source && s.kind === 'Лист' && (
                     <div className="presets">
                       {[
                         [2800, 2070],
@@ -754,9 +834,9 @@ export default function App() {
                     if (e.key.startsWith('Arrow'))
                       W(Math.max(350, Math.min(560, wide + (e.key === 'ArrowLeft' ? -10 : 10))))
                   }}
-                  onPointerDown={(e) => e.target.setPointerCapture(e.pointerId)}
+                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
                   onPointerMove={(e) => {
-                    if (e.target.hasPointerCapture(e.pointerId))
+                    if (e.currentTarget.hasPointerCapture(e.pointerId))
                       W(Math.max(350, Math.min(560, e.clientX)))
                   }}
                 />
@@ -804,7 +884,7 @@ export default function App() {
                     else
                       document
                         .querySelector('.workspace')
-                        .requestFullscreen?.()
+                        ?.requestFullscreen?.()
                         .catch(() => {})
                   }}
                 />
@@ -843,14 +923,14 @@ export default function App() {
                   <small>
                     {board?.disc ? 'Ø ' + view.w + ' × ' + view.t : dims(view).join(' × ')} мм
                     {board?.stock ? ' · ' + s.source : ''}
-                    {inspect && !board.parts.length && s.parts.length
+                    {inspect && board && !board.parts.length && s.parts.length
                       ? ' · детали размещены на закупаемом материале'
                       : ''}
                   </small>
                 </div>
                 {busy ? (
                   <div className="skeleton">Пересчёт раскроя…</div>
-                ) : livePiece ? (
+                ) : livePiece && board ? (
                   <LiveRotation
                     key={livePiece.uid}
                     s={view}
@@ -923,17 +1003,17 @@ export default function App() {
                 </span>
               </div>
               <div className="sheetbar">
-                {stocked && !calc.boards.some((b) => b.stock) && (
-                  <button aria-pressed={inspect} onClick={() => P(-1)}>
+                {stocked && source && !calc.boards.some((b) => b.stock) && (
+                  <button aria-pressed={!!inspect} onClick={() => P(-1)}>
                     Остаток {source.id} · без деталей
                   </button>
                 )}
                 {calc.boards.map((b, i) => (
-                  <button key={b.id} aria-pressed={i === page} onClick={() => P(i)}>
+                  <button key={b.id} aria-pressed={b.id === board?.id} onClick={() => P(i)}>
                     <Drawing s={{ ...s, w: b.w, h: b.h }} b={b} mini />
                     <span>
-                      {s.kind} {i + 1}
-                      <small>{(b.fill * 100).toFixed(1)}%</small>
+                      {b.stock ? 'Остаток ' + b.id : s.kind + ' ' + (i + 1)}
+                      <small>{((b.fill ?? 0) * 100).toFixed(1)}%</small>
                     </span>
                   </button>
                 ))}
@@ -953,10 +1033,10 @@ export default function App() {
       )}
       {modal && (s.parts || ['new', 'rack', 'delete-order'].includes(modal)) && (
         <Modal close={() => M('')}>
-          {modal.startsWith('instance:') ? (
+          {modal.startsWith('instance:') && instanceRow ? (
             <InstanceRotation
               onMap={turnFromList}
-              row={s.parts.find((p) => p.id === modal.slice(9).split('/')[0])}
+              row={instanceRow}
               initial={Number(modal.split('/').at(-1))}
               boards={calc.boards}
               close={() => M('')}
@@ -1001,7 +1081,7 @@ export default function App() {
               </select>
               {board && <Drawing s={view} b={board} labels />}
             </>
-          ) : modal === 'delete-order' ? (
+          ) : modal === 'delete-order' && deletion ? (
             <ConfirmRemoval
               title={'Удалить заказ «' + deletion.name + '»?'}
               confirm={confirmOrderDeletion}
@@ -1015,10 +1095,11 @@ export default function App() {
             </ConfirmRemoval>
           ) : modal === 'new' ? (
             <NewOrderForm session={s} create={createOrder} />
-          ) : modal === 'rack' || modal === 'source' ? (
+          ) : modal === 'rack' || modal === 'source' || modal === 'cut-stock' ? (
             <Source
               s={s}
-              manage={modal === 'rack'}
+              manage={modal !== 'source'}
+              initialItem={modal === 'cut-stock' ? source : undefined}
               pick={pick}
               close={() => M('')}
               save={storeItem}
@@ -1053,7 +1134,9 @@ export default function App() {
                 для подготовки программы в CAM.
               </p>
               <footer>
-                <button onClick={() => dxf(board, view)}>DXF · {page + 1}</button>
+                <button disabled={!board} onClick={() => board && dxf(board)}>
+                  DXF · {page + 1}
+                </button>
                 <button className="primary" onClick={() => window.print()}>
                   Печать / PDF
                 </button>
