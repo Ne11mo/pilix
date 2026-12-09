@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Board, CalculationInput, PlacedPart } from './types'
+import type { Board, CalculationInput, PlacedPart, ReturnContours } from './types'
 import { Drawing } from './Map'
 import { area, outline, svgPath } from './contours'
 import { snapPiece, snapRadius } from './snapPiece'
@@ -60,6 +60,7 @@ export function movedBoards(boards: Board[], source: Board, target: Board, piece
 }
 
 type Props = {
+  returnsByBoard?: ReturnContours
   s: CalculationInput
   boards: Board[]
   labels: boolean
@@ -70,7 +71,17 @@ type Props = {
   notice: (message: string) => void
 }
 type Gesture = React.PointerEvent<SVGElement>
-export function BoardCanvas({ s, boards, labels, numbers, canDrag, turn, save, notice }: Props) {
+export function BoardCanvas({
+  s,
+  boards,
+  returnsByBoard,
+  labels,
+  numbers,
+  canDrag,
+  turn,
+  save,
+  notice,
+}: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const [aspect, setAspect] = useState(1.5)
   useLayoutEffect(() => {
@@ -158,6 +169,7 @@ export function BoardCanvas({ s, boards, labels, numbers, canDrag, turn, save, n
           <svg width={board.w} height={board.h}>
             <Drawing
               s={s}
+              returns={returnsByBoard?.[board.id]}
               b={
                 preview && drag.current?.source.id === board.id
                   ? {

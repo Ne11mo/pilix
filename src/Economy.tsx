@@ -80,8 +80,16 @@ export function Economy({
               step="any"
               min={k === 'minRemnant' ? 1 : 0}
               readOnly={!!s.completed}
-              value={s[k] ?? def}
-              onChange={(e) => edit(k, Math.max(k === 'minRemnant' ? 1 : 0, +e.target.value))}
+              key={s[k] ?? def}
+              defaultValue={s[k] ?? def}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+              onBlur={(e) => {
+                const input = e.currentTarget
+                if (!input.value || !input.validity.valid) input.value = String(s[k] ?? def)
+                else if (+input.value !== (s[k] ?? def)) edit(k, +input.value)
+              }}
             />
           </label>
         ))}

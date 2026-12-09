@@ -172,7 +172,10 @@ export default function App() {
   const catalog = showCatalog || s.emptyCatalog
   const [deletion, setDeletion] = useState<Order | null>(null)
   const { calc: workspace, busy } = useCalculation(s, !catalog)
-  const calc = { ...workspace, boards: workspace.boards.filter((b) => b.parts.length) }
+  const calc = {
+    ...workspace,
+    boards: React.useMemo(() => workspace.boards.filter((b) => b.parts.length), [workspace.boards]),
+  }
   const [printing, Print] = useState(false)
   useEffect(() => {
     const before = () => flushSync(() => Print(true)),
@@ -228,9 +231,17 @@ export default function App() {
     return () => window.removeEventListener('hashchange', route)
   }, [])
   const edit = <K extends keyof Order>(k: K, v: Order[K]) =>
-      S((prev) =>
-        prev.source && ['w', 'h', 't', 'kind', 'material'].includes(k) ? prev : { ...prev, [k]: v },
-      ),
+      S((prev) => {
+        if (prev.source && ['w', 'h', 't', 'kind', 'material'].includes(k)) return prev
+        const next = { ...prev, [k]: v }
+        if (
+          (k === 'minRemnant' || k === 'returnPercent') &&
+          prev.manualBase?.key === layoutKey(prev)
+        ) {
+          next.manualBase = { ...prev.manualBase, key: layoutKey(next) }
+        }
+        return next
+      }),
     part = React.useCallback(
       (id: string, k: keyof Part, v: string | number) =>
         S((prev) => ({
@@ -443,8 +454,6 @@ export default function App() {
           h: board.h,
         }
       : s,
-    area = calc.actual?.total || 0,
-    used = calc.actual?.used || 0,
     long = bar(s)
   function stock(kind: Kind, dim?: Format) {
     if (s.source) return
@@ -471,7 +480,6 @@ export default function App() {
       />
     </label>
   )
-  const remainingArea = Math.max(0, area - used)
   function mapPoint(e: Pointer) {
     return new DOMPoint(e.clientX, e.clientY).matrixTransform(
       svg.current!.getScreenCTM()!.inverse(),
@@ -695,6 +703,14 @@ export default function App() {
       ) : (
         <div className="workspace" style={{ '--inspector': wide + 'px' } as React.CSSProperties}>
           <header>
+            <button
+              className="backArrow"
+              aria-label="К сводке заказа"
+              title="К сводке заказа"
+              onClick={() => navigate(false)}
+            >
+              <ArrowLeft size={20} />
+            </button>
             <b className="brand">
               <Layers3 />
               Pilix
@@ -718,22 +734,16 @@ export default function App() {
               className="kpis"
               title="(Детали + полезная площадь возврата) / вся площадь материала. Подробности в экономике раскроя."
             >
-              <b>{((calc.actual?.eff || 0) * 100).toFixed(1)}%</b> с возвратом　{' '}
-              <b>{calc.boards.length}</b> заг.　{' '}
-              <b>
-                {long ? (remainingArea / Number(s.h)).toFixed(0) : (remainingArea / 1e6).toFixed(2)}
-              </b>{' '}
-              {long ? 'мм' : 'м²'} вне деталей
+              {busy
+                ? 'Расчёт остатков…'
+                : calc.actual && (
+                    <>
+                      <b>{(calc.actual.eff * 100).toFixed(1)}%</b> с возвратом ·{' '}
+                      <b>{calc.boards.length}</b> заг.
+                    </>
+                  )}
             </div>
             <Icon icon={dark ? Sun : Moon} title="Сменить тему" onClick={() => D(!dark)} />
-            <button
-              className="backArrow"
-              aria-label="К сводке заказа"
-              title="К сводке заказа"
-              onClick={() => navigate(false)}
-            >
-              <ArrowLeft size={20} />
-            </button>
           </header>
           <div className="body">
             {!hide && (
@@ -1019,6 +1029,7 @@ export default function App() {
                       <BoardCanvas
                         s={s}
                         boards={canvasBoards}
+                        returnsByBoard={calc.returnsByBoard}
                         labels={labels}
                         numbers={nums}
                         canDrag={() => tool === 'piece' && !space.current}
@@ -1038,6 +1049,7 @@ export default function App() {
                       <Drawing
                         s={view}
                         b={board}
+                        returns={calc.returnsByBoard?.[board.id]}
                         ghost={ghost}
                         onPiece={startPiece}
                         labels={labels}
@@ -1067,14 +1079,37 @@ export default function App() {
                   <i />
                   Детали
                 </span>
-                <span title="Свободный материал для размещения деталей или приёмки на склад">
+                <span title="Материал, автоматически выбранный для возврата на склад">
                   <i />
-                  Свободный материал
+                  {three || livePiece || !board?.parts.length ? 'Свободный материал' : 'К возврату'}
                 </span>
                 <span>
                   <i />
                   Обрезка края и пропил
                 </span>
+                {!three && !livePiece && !!board?.parts.length && (
+                  <span className="smallOffcut">
+                    <i /> Мелкие остатки
+                  </span>
+                )}
+              </div>
+              <div className="returnStrip">
+                <div>
+                  <strong>Возврат на склад</strong>
+                  <small role="status">
+                    {busy
+                      ? 'Пересчёт по карте…'
+                      : calc.actual
+                        ? `Автоподбор · ${calc.actual.count} шт. по заказу`
+                        : 'Добавьте детали для расчёта'}
+                  </small>
+                </div>
+                <button
+                  disabled={busy || !calc.boards.length || !!s.completed}
+                  onClick={() => M('finish')}
+                >
+                  Проверить остатки
+                </button>
               </div>
               <div className="sheetbar">
                 {stocked && source && !calc.boards.some((b) => b.stock && b.id === source.id) && (
@@ -1087,7 +1122,7 @@ export default function App() {
                     <Drawing s={{ ...s, w: b.w, h: b.h }} b={b} mini />
                     <span>
                       {b.stock ? 'Остаток ' + b.id : s.kind + ' ' + (i + 1)}
-                      <small>{((b.fill ?? 0) * 100).toFixed(1)}%</small>
+                      <small>Занято {((b.fill ?? 0) * 100).toFixed(1)}%</small>
                     </span>
                   </button>
                 ))}
@@ -1136,7 +1171,13 @@ export default function App() {
             />
           ) : modal === 'finish' && !s.completed ? (
             calc.boards.length ? (
-              <Receipt s={s} boards={calc.boards} close={() => M('')} commit={complete} />
+              <Receipt
+                s={s}
+                boards={calc.boards}
+                returnsByBoard={calc.returnsByBoard!}
+                close={() => M('')}
+                commit={complete}
+              />
             ) : (
               <p role="status">
                 {busy ? 'Обновляем раскрой…' : calc.error || 'Нет деталей для приёмки.'}

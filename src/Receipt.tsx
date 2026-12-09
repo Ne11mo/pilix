@@ -1,9 +1,18 @@
-import type { Board, CalculationInput, NumericInput, Paths, Point, Rect, Stock } from './types'
+import type {
+  Board,
+  CalculationInput,
+  NumericInput,
+  Paths,
+  Point,
+  Rect,
+  Stock,
+  ReturnContours,
+} from './types'
 import { errorMessage } from './types'
 import type { ReceiptPiece } from './editorGeometry'
 import { Vector } from './Vector'
 import { useAreaSelection, AreaOverlay, AreaControls } from './AreaSelection'
-import { area, combine, scoreBoard, remnants, normalized, svgPath, outline } from './contours'
+import { area, combine, minSize, remnants, normalized, svgPath, outline } from './contours'
 import { editReceiptSelection } from './editorGeometry'
 import React, { useRef, useState, useMemo, useEffect } from 'react'
 import { Circle, RectangleHorizontal, Scissors } from 'lucide-react'
@@ -46,21 +55,25 @@ type Draft = Record<keyof Rect, NumericInput> & { board: number; circle: boolean
 type PreviewPiece = Rect & { contour?: Paths; circle?: boolean; uid?: string }
 interface ReceiptProps {
   s: CalculationInput
+  returnsByBoard: ReturnContours
   boards: Board[]
   commit: (returns: Stock[]) => Promise<void>
   close: () => void
 }
-export function Receipt({ s, boards, commit, close }: ReceiptProps) {
-  const [index, I] = useState(0),
-    [list, L] = useState<ReceiptPiece[]>(() =>
+export function Receipt({ s, boards, returnsByBoard, commit, close }: ReceiptProps) {
+  const automatic = useMemo(
+    () =>
       boards.flatMap((b, i) =>
-        scoreBoard(s, b).selected.map((r) => ({
+        (returnsByBoard[b.id] ?? []).map((r) => ({
           ...normalized(r),
           board: i,
           uid: crypto.randomUUID(),
         })),
       ),
-    ),
+    [returnsByBoard, boards],
+  )
+  const [index, I] = useState(0),
+    [list, L] = useState<ReceiptPiece[]>(automatic),
     [draft, D] = useState<Draft | null>(null),
     [err, E] = useState(''),
     [slot, Slot] = useState(''),
@@ -277,10 +290,22 @@ export function Receipt({ s, boards, commit, close }: ReceiptProps) {
   return (
     <>
       <h2>Завершить заказ</h2>
-      <p>
-        Синим отмечен свободный материал выбранной заготовки после размещения деталей. Нажмите на остаток, чтобы снять выбор, или
-        нарисуйте вырез прямо на карте.
-      </p>
+      <div className="receiptSummary">
+        <div>
+          <strong>К возврату по заказу</strong>
+          <output>
+            {list.length} шт. ·{' '}
+            {Number(
+              (list.reduce((sum, p) => sum + area(outline(p)), 0) / 1e6).toFixed(4),
+            ).toLocaleString('ru-RU', { maximumFractionDigits: 4 })}{' '}
+            м²
+          </output>
+        </div>
+        <p>
+          Синим выделен материал для склада. Автоподбор учитывает пропил и минимальный размер
+          остатка {minSize(s)} мм.
+        </p>
+      </div>
       <label>
         Заготовка
         <select
@@ -300,6 +325,27 @@ export function Receipt({ s, boards, commit, close }: ReceiptProps) {
           ))}
         </select>
       </label>
+      <div className="boardReturnSummary" aria-live="polite">
+        <span>
+          Свободно на доске{' '}
+          <b>
+            {(material.reduce((sum, paths) => sum + area(paths), 0) / 1e6).toLocaleString('ru-RU', {
+              maximumFractionDigits: 4,
+            })}{' '}
+            м²
+          </b>
+        </span>
+        <span>
+          Выбрано <b>{selected.length} шт.</b>
+        </span>
+      </div>
+      {!selected.length && (
+        <p role="status">
+          {automatic.some((p) => p.board === index)
+            ? 'На этой заготовке выбор снят.'
+            : 'На этой заготовке нет остатков, проходящих по минимальному размеру.'}
+        </p>
+      )}
       {vector ? (
         <Vector
           boardView={{ ...b, available: material }}
@@ -458,6 +504,16 @@ export function Receipt({ s, boards, commit, close }: ReceiptProps) {
           Отменить изменение приёмки
         </button>
       )}
+      {list !== automatic && !draft && !cut.active && !vector && (
+        <button
+          onClick={() => {
+            updateList(automatic)
+            E('')
+          }}
+        >
+          Восстановить автоподбор
+        </button>
+      )}
       {!!list.length && (
         <button disabled={cut.active || vector} onClick={() => updateList([])}>
           Снять весь выбор
@@ -483,7 +539,7 @@ export function Receipt({ s, boards, commit, close }: ReceiptProps) {
         </label>
       )}
       {err && <p role="alert">{err}</p>}
-      <footer>
+      <footer className="receiptFooter">
         <button onClick={close}>Отмена</button>
         <button
           className="primary"

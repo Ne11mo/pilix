@@ -206,7 +206,11 @@ export function scoreBoard(s: CutSettings, b: CutBoard) {
     used: b.parts.reduce((n, p) => n + area(outline(p)), 0),
   }
 }
-export function metrics(s: CutSettings, boards: CutBoard[]) {
+export function metrics<T extends CutBoard>(
+  s: CutSettings,
+  boards: T[],
+  record?: (board: T, selected: Paths[]) => void,
+) {
   const v = {
     eff: 0,
     loss: 0,
@@ -222,6 +226,7 @@ export function metrics(s: CutSettings, boards: CutBoard[]) {
   }
   for (const b of boards) {
     const q = scoreBoard(s, b)
+    record?.(b, q.selected)
     v.count += q.selected.length
     for (const k of ['credit', 'small', 'scrap', 'split', 'total', 'used'] as const) v[k] += q[k]
     if (!b.stock) v.buy += q.total

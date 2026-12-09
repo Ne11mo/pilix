@@ -95,7 +95,10 @@ export interface Metrics {
   cost: number
   edgeMeters: number
 }
+export type ReturnContours = Record<string, Paths[]>
+
 export interface Calculation {
+  returnsByBoard?: ReturnContours
   boards: Board[]
   actual?: Metrics
   error?: string

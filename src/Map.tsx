@@ -3,6 +3,7 @@ import type { SnapGuide } from './snapPiece'
 interface DrawingProps {
   s: CalculationInput
   b: Board
+  returns?: Paths[]
   labels?: boolean
   numbers?: boolean
   active?: string | null
@@ -39,6 +40,7 @@ function labelBox(p: PlacedPart, paths: Paths) {
 export function Drawing({
   s,
   b,
+  returns,
   labels = false,
   numbers = false,
   active,
@@ -78,7 +80,16 @@ export function Drawing({
       </defs>
       <g clipPath={'url(#' + uid + 'board)'}>
         <path d={border} fill={hatch} fillRule="evenodd" />
-        <path d={inner} fill="#d3dfbd" fillRule="evenodd" />
+        <path d={inner} fill={returns ? '#d9dad6' : '#d3dfbd'} fillRule="evenodd" />
+        {returns?.map((paths, i) => (
+          <path
+            key={i}
+            data-return-region=""
+            d={svgPath(paths)}
+            fill="#d3dfbd"
+            fillRule="evenodd"
+          />
+        ))}
         {b.cuts.map(([x, y, u, v], i) => (
           <rect
             key={i}

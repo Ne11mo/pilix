@@ -197,3 +197,25 @@ test('Точный поворот, векторный вырез, приёмка
   await page.locator('.rackRows button').filter({ hasText: stock!.id }).first().click()
   await expect(page.locator('.stage clipPath path').first()).toHaveAttribute('d', /Z.*M/)
 })
+
+test('Остатки пересчитываются на карте и доступны до завершения заказа', async ({ page }) => {
+  const part = { ...fixture.parts[0], w: 200, h: 200, q: 1, rotate: false }
+  const order = { ...fixture, w: 400, h: 200, k: 0, m: 0, minRemnant: 100, parts: [part] }
+  await page.goto('/')
+  await page.evaluate((s) => localStorage.setItem('pilix-orders-v2', JSON.stringify(s)), order)
+  await page.goto('/#editor')
+  await page.reload()
+  const regions = page.locator('.stage [data-return-region]')
+  await expect(regions).toHaveCount(1)
+  await page.getByRole('button', { name: 'Проверить остатки' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('output')).toContainText('0,04 м²')
+  await dialog.getByRole('button', { name: 'Снять весь выбор' }).click()
+  await expect(dialog.locator('output')).toContainText('0 шт.')
+  await dialog.getByRole('button', { name: 'Восстановить автоподбор' }).click()
+  await expect(dialog.locator('output')).toContainText('1 шт.')
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await page.locator('.parts input[value="200"]').first().fill('350')
+  await expect(page.locator('.returnStrip')).toContainText('0 шт.')
+  await expect(regions).toHaveCount(0)
+})

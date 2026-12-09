@@ -1092,3 +1092,64 @@ aside .economy[open] {
   display: block;
   color: var(--sub);
 }
+
+.returnStrip,
+.receiptSummary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.returnStrip {
+  padding: 6px var(--pad);
+  background: var(--base);
+  border-bottom: 1px solid var(--line);
+}
+.returnStrip small {
+  display: block;
+  color: var(--sub);
+}
+.receiptSummary {
+  background: var(--selected);
+  padding: 12px;
+  border-radius: var(--radius);
+}
+.receiptSummary output {
+  font: 600 14px var(--mono);
+}
+.receiptSummary p {
+  margin: 6px 0 0;
+  color: var(--sub);
+}
+.legend {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.legend span:nth-child(3) i {
+  background: repeating-linear-gradient(135deg, #755d41 0 1px, #c9b698 1px 5px);
+}
+.legend span.smallOffcut i {
+  background: #d9dad6;
+}
+.dashboardReturn {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+}
+.boardReturnSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  color: var(--sub);
+}
+.boardReturnSummary b {
+  color: var(--ink);
+  font-family: var(--mono);
+}
+.receiptFooter {
+  position: sticky;
+  bottom: -24px;
+  padding: 10px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}

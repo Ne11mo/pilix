@@ -85,6 +85,25 @@ export function Dashboard({
                 </div>
               ))}
             </div>
+            <div className="returnStrip dashboardReturn">
+              <div>
+                <strong>{s.completed ? 'Принято на склад' : 'К возврату на склад'}</strong>
+                <small>
+                  {s.completed
+                    ? s.completed.returns.length + ' шт.'
+                    : calc.actual
+                      ? calc.actual.count + ' шт. по раскладке'
+                      : calc.error
+                        ? 'Расчёт недоступен'
+                        : 'Идёт расчёт…'}
+                </small>
+              </div>
+              {!s.completed && (
+                <button disabled={!count} onClick={finish}>
+                  Проверить остатки
+                </button>
+              )}
+            </div>
             <section className="purchase">
               <h2>Закупка материала</h2>
               {calc.error ? (
