@@ -284,6 +284,7 @@ export function Receipt({ s, boards, commit, close }: ReceiptProps) {
       <label>
         Заготовка
         <select
+          aria-label="Заготовка"
           value={index}
           disabled={!!draft || cut.active || vector}
           onChange={(e) => {

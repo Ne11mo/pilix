@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 import type { ShopState } from '../../src/types'
 import { sample } from '../../src/model'
-import { box, combine, normalized } from '../../src/contours'
+import { area, outline, box, combine, normalized } from '../../src/contours'
 
 const fixture = {
   ...sample,
@@ -89,6 +89,17 @@ test('Перенос между досками сохраняется и мен�
   await expect(page.locator('.receiptMap [data-piece="chip/0"]')).toHaveCount(1)
   await choose.selectOption({ label: source + ' · 400 × 400 мм' })
   await expect(page.locator('.receiptMap [data-piece="chip/0"]')).toHaveCount(0)
+  await page.getByLabel('Ячейка для возврата').fill('С-1')
+  await page.getByRole('button', { name: 'Принять остатки и завершить' }).click()
+  await expect(page.getByText('Заказ завершён', { exact: true })).toBeVisible()
+  const saved = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('pilix-orders-v2')!) as ShopState,
+  )
+  const returned = saved.inventory.filter((item) => saved.completed!.returns.includes(item.id))
+  expect(returned.map((item) => area(outline(item))).sort((a, b) => a - b)).toEqual([
+    400 ** 2 - 300 ** 2 - 55 ** 2,
+    400 ** 2 - 300 ** 2,
+  ])
 })
 
 test('Привязка подсвечивает кромку и сохраняет зазор на пропил', async ({ page }) => {

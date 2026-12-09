@@ -40,6 +40,38 @@ export function clusterExtent(parts: Rect[], m: number) {
   return clusterCost(right - m, bottom - m, area)
 }
 
+// A vacancy may span two earlier allocation cells. Keep maximal empty rectangles
+// as search candidates only; they overlap and must never be booked as remnants.
+function vacancies(free: Rect[], part: Rect, k: number) {
+  const x = part.x - k,
+    y = part.y - k,
+    right = part.x + part.w + k,
+    bottom = part.y + part.h + k
+  const next = free.flatMap((r) => {
+    const end = r.x + r.w,
+      base = r.y + r.h
+    if (r.x >= right || end <= x || r.y >= bottom || base <= y) return [r]
+    const strips: Rect[] = []
+    if (r.x < x) strips.push({ ...r, w: x - r.x })
+    if (end > right) strips.push({ ...r, x: right, w: end - right })
+    if (r.y < y) strips.push({ ...r, h: y - r.y })
+    if (base > bottom) strips.push({ ...r, y: bottom, h: base - bottom })
+    return strips
+  })
+  return next.filter(
+    (r, i) =>
+      !next.some(
+        (q, j) =>
+          i !== j &&
+          q.x <= r.x &&
+          q.y <= r.y &&
+          q.x + q.w >= r.x + r.w &&
+          q.y + q.h >= r.y + r.h &&
+          (q.w > r.w || q.h > r.h || j < i),
+      ),
+  )
+}
+
 // Use guillotine splits, retaining a valid straight-cut sequence. Choose the
 // available corner that keeps the growing group compact on both axes.
 export function compactSheets(
@@ -47,6 +79,7 @@ export function compactSheets(
   rows: NestRow[],
   vertical: boolean,
   banded = false,
+  overlapFree = false,
 ) {
   const m = +s.m,
     k = +s.k,
@@ -125,7 +158,8 @@ export function compactSheets(
         (cut): cut is Board['cuts'][number] => cut !== null,
       ),
     )
-    board.free.splice(index, 1, ...[side, below].filter((q) => q.w > 0 && q.h > 0))
+    if (overlapFree) board.free = vacancies(board.free, { x, y, w, h }, k)
+    else board.free.splice(index, 1, ...[side, below].filter((q) => q.w > 0 && q.h > 0))
     board.parts.push({
       id: p.name,
       name: p.name,
@@ -142,5 +176,7 @@ export function compactSheets(
     board.bottom = bottom
     board.used += w * h
   }
-  return boards.filter((b) => b.parts.length)
+  return boards
+    .filter((b) => b.parts.length)
+    .map((b) => (overlapFree ? { ...b, changed: true, cuts: [], free: [] } : b))
 }

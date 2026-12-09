@@ -4,11 +4,6 @@ import { readCADFile } from './cadImport'
 import { millimeters } from './Measures'
 import { blank } from './model'
 import { errorMessage, type Part } from './types'
-import sampleDXF from '../examples/routed-panel-320x180.dxf?raw'
-
-const sampleFilename = 'routed-panel-320x180.dxf'
-const sampleURL = 'data:application/dxf;charset=utf-8,' + encodeURIComponent(sampleDXF)
-
 type Preview = {
   shape: ReturnType<typeof normalized>
   path: string
@@ -22,7 +17,6 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef(0)
-  const fileInput = useRef<HTMLInputElement>(null)
   const shape = drawing?.shape
 
   async function load(file?: File) {
@@ -70,26 +64,11 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
       <label>
         Файл контура
         <input
-          ref={fileInput}
           type="file"
           accept=".dxf,.cdw"
           onChange={(event) => void load(event.target.files?.[0])}
         />
       </label>
-      <div className="cadExample">
-        <button
-          type="button"
-          onClick={() => {
-            if (fileInput.current) fileInput.current.value = ''
-            void load(new File([sampleDXF], sampleFilename))
-          }}
-        >
-          Открыть пример панели
-        </button>
-        <a href={sampleURL} download={sampleFilename}>
-          Скачать пример DXF
-        </a>
-      </div>
       {loading && <p role="status">Читаем контур…</p>}
       {drawing && shape && (
         <>

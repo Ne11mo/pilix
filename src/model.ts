@@ -78,7 +78,20 @@ export function editorLayout(s: CalculationInput): Board[] {
   if (s.completed) return s.completed.boards
   const key = layoutKey(s)
   if (s.manualBase?.key === key || s.optimizedKey === key) return calculate(s)
-  const initial = calculate(s, 'initial')
+  // A fast preview is sufficient on one blank. If it spills, try the full
+  // nesting search before adding material to the order.
+  const initial = attemptLayout(() => calculate(s, 'initial'))
+  if (!initial) return calculate(s)
+  if (initial.length > 1 && !restoresPositions(s, initial)) {
+    const packed = attemptLayout(() => calculate(s))
+    if (
+      packed &&
+      (cheaper(s, packed, initial) ||
+        (packed.length < initial.length &&
+          packed.filter((b) => !b.stock).length <= initial.filter((b) => !b.stock).length))
+    )
+      return packed
+  }
   return initial.map((b) =>
     applyPositions({ ...s, w: b.w, h: b.h, boundary: b.contour, disc: b.disc }, b),
   )
@@ -162,7 +175,7 @@ export function calculate(s: CalculationInput, baseline: boolean | 'initial' = f
     trials.push({ order: 2, nominalOnly: true }, { order: 2, fragmentAware: true })
     const rectanglesOnly = s.parts.every((p) => p.shape === 'Прямоугольник')
     if (rectanglesOnly) trials.push({ order: 2, clustered: true })
-    trials.push({ order: 0, economic: false, fillGaps: true })
+    trials.push({ order: 0, economic: false, fillGaps: true, compactResult: true })
     for (const { order, economic = true, ...options } of trials) {
       const trial = attemptLayout(() => contourNest({ ...s, ...options }, economic, order))
       if (!trial) continue
@@ -308,12 +321,13 @@ export function calculate(s: CalculationInput, baseline: boolean | 'initial' = f
       bs.reduce((n, b) => n + clusterExtent(b.parts, m), 0),
     ]
     let cost = best ? rank(best) : [Infinity, Infinity, Infinity]
-    for (const [vertical, banded] of [
+    for (const [vertical, banded, overlapFree] of [
       [false, false],
       [true, false],
       [false, true],
+      [false, false, true],
     ]) {
-      const boards = compactSheets(s, parts, vertical, banded)
+      const boards = compactSheets(s, parts, vertical, banded, overlapFree)
       if (!boards) continue
       const trial = refine(s, boards)
       if (restoresPositions(s, trial)) {

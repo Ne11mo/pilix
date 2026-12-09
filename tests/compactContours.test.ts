@@ -129,3 +129,26 @@ test('automatic nesting interlocks four angle-locked DXF stars beside a plate', 
     assert.ok(!fits(s, { ...p, x: p.x - 0.1 }, parts))
   }
 })
+
+test('перед добавлением второй доски редактор повторно ищет места для всех пяти деталей', () => {
+  const parts = [
+    [50, 50],
+    [60, 30],
+    [30, 20],
+    [30, 40],
+    [40, 60],
+  ].map(([w, h], i) => ({
+    ...sample.parts[0],
+    id: String(i),
+    w,
+    h,
+    q: 1,
+    rotate: false,
+  }))
+  const order = { ...sample, w: 100, h: 100, m: 0, k: 0, inventory: [], parts }
+  assert.equal(calculate(order, 'initial').length, 2)
+  const boards = editorLayout(order)
+  assert.equal(boards.length, 1)
+  assert.equal(boards[0].parts.length, 5)
+  assert.ok(boards[0].parts.every((p) => fits(order, p, boards[0].parts)))
+})

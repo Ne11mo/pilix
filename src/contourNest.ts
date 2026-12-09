@@ -23,6 +23,7 @@ import {
 } from './contours'
 
 export interface NestOptions {
+  compactResult?: boolean
   fillGaps?: boolean
   pairTriangles?: boolean
   nominalOnly?: boolean
@@ -423,7 +424,7 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
   return boards
     .filter((b) => b.parts.length)
     .map((b) => {
-      if (economic && b.parts.length > 1 && b.parts.some((p) => p.contour)) {
+      if ((economic || s.compactResult) && b.parts.length > 1 && b.parts.some((p) => p.contour)) {
         b.parts = compactLeft(s, b)
         b.parts = tightenRow(s, b)
       }

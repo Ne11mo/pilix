@@ -1,13 +1,26 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Board, CalculationInput, PlacedPart } from './types'
 import { Drawing } from './Map'
 import { area, outline, svgPath } from './contours'
 import { snapPiece, snapRadius } from './snapPiece'
 import { bar } from './model'
 
-function arrange(boards: Board[]) {
+function arrange(boards: Board[], aspect: number) {
   const gap = Math.max(...boards.map((b) => Math.max(b.w, b.h))) * 0.1
-  const columns = Math.ceil(Math.sqrt(boards.length))
+  const maxWidth = Math.max(...boards.map((b) => b.w)) + gap
+  const maxHeight = Math.max(...boards.map((b) => b.h)) + gap
+  let columns = 1,
+    scaleCost = Infinity
+  for (let count = 1; count <= boards.length; count++) {
+    const cost = Math.max(
+      (count * maxWidth + gap) / aspect,
+      Math.ceil(boards.length / count) * maxHeight + gap,
+    )
+    if (cost < scaleCost) {
+      columns = count
+      scaleCost = cost
+    }
+  }
   let x = gap,
     y = gap,
     rowHeight = 0,
@@ -58,8 +71,17 @@ type Props = {
 }
 type Gesture = React.PointerEvent<SVGElement>
 export function BoardCanvas({ s, boards, labels, numbers, canDrag, turn, save, notice }: Props) {
-  const layout = useMemo(() => arrange(boards), [boards])
   const svg = useRef<SVGSVGElement>(null)
+  const [aspect, setAspect] = useState(1.5)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width > 0 && height > 0) setAspect(width / height)
+    })
+    observer.observe(svg.current!)
+    return () => observer.disconnect()
+  }, [])
+  const layout = useMemo(() => arrange(boards, aspect), [boards, aspect])
   const drag = useRef<{
     source: Board
     piece: PlacedPart
