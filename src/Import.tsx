@@ -80,7 +80,7 @@ export function Add({
   function submit() {
     try {
       let items = manual
-      if (mode === 'Из файла') {
+      if (mode === 'Таблица Excel / CSV') {
         for (const key of [
           'name',
           'w',
@@ -124,8 +124,8 @@ export function Add({
       <h2>Добавить детали</h2>
       <div className="seg importModes">
         {(bar(s)
-          ? ['Вручную', 'Из файла']
-          : ['Вручную', 'Из файла', 'КОМПАС / DXF', 'Векторный контур']
+          ? ['Вручную', 'Таблица Excel / CSV']
+          : ['Вручную', 'Таблица Excel / CSV', 'КОМПАС / DXF', 'Векторный контур']
         ).map((v) => (
           <button
             key={v}

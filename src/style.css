@@ -217,6 +217,17 @@ small {
 .importModes button {
   flex: 1 1 7rem;
 }
+.cadExample {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+.cadExample a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
 .cadPreview {
   margin: 12px 0;
   border: 1px solid var(--line);

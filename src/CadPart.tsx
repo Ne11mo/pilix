@@ -4,6 +4,10 @@ import { readDXFFile } from './dxfImport'
 import { millimeters } from './Measures'
 import { blank } from './model'
 import { errorMessage, type Part } from './types'
+import sampleDXF from '../examples/star-100.dxf?raw'
+
+const sampleFilename = 'star-100.dxf'
+const sampleURL = 'data:application/dxf;charset=utf-8,' + encodeURIComponent(sampleDXF)
 
 type Preview = {
   shape: ReturnType<typeof normalized>
@@ -18,6 +22,7 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const request = useRef(0)
+  const fileInput = useRef<HTMLInputElement>(null)
   const shape = drawing?.shape
 
   async function load(file?: File) {
@@ -59,13 +64,32 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
   return (
     <>
       <p>
-        В КОМПАС сохраните плоский контур одной детали с отверстиями в масштабе 1:1 через «Файл →
-        Сохранить как → AutoCAD DXF».
+        Загрузите плоскую деталь в формате .dxf. Для чертежа .cdw или фрагмента .frw выберите в
+        КОМПАС «Файл → Сохранить как → AutoCAD DXF» и сохраните контур в масштабе 1:1.
       </p>
       <label>
         Файл детали DXF
-        <input type="file" accept=".dxf" onChange={(event) => void load(event.target.files?.[0])} />
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".dxf"
+          onChange={(event) => void load(event.target.files?.[0])}
+        />
       </label>
+      <div className="cadExample">
+        <button
+          type="button"
+          onClick={() => {
+            if (fileInput.current) fileInput.current.value = ''
+            void load(new File([sampleDXF], sampleFilename))
+          }}
+        >
+          Попробовать на звёздочке
+        </button>
+        <a href={sampleURL} download={sampleFilename}>
+          Скачать пример DXF
+        </a>
+      </div>
       {loading && <p role="status">Читаем контур…</p>}
       {drawing && shape && (
         <>

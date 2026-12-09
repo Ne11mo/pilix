@@ -7,6 +7,16 @@ type Vertex = { p: Point; bulge: number }
 
 export const dxfFileLimit = 2000000
 export async function readDXFFile(file: File) {
+  if (/\.m3d$/i.test(file.name))
+    throw Error(
+      'Вы выбрали 3D-модель .m3d. Создайте в КОМПАС плоский вид нужной грани и экспортируйте его в AutoCAD DXF.',
+    )
+  if (/\.(cdw|frw)$/i.test(file.name))
+    throw Error(
+      '«' +
+        file.name +
+        '» — документ КОМПАС. Откройте его в КОМПАС, сохраните контур детали через «Файл → Сохранить как → AutoCAD DXF» и загрузите полученный .dxf.',
+    )
   if (!/\.dxf$/i.test(file.name))
     throw Error(
       'Для этой детали нужен плоский DXF. В КОМПАС сохраните чертёж или фрагмент через «Файл → Сохранить как → AutoCAD DXF».',
