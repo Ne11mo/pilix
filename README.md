@@ -1,6 +1,6 @@
 # Pilix
 
-Презентация и отчет доступны по ссылке https://drive.google.com/drive/folders/1zn9vIxMhCZ5EGMgDUEpBej1tAiiAcde7?usp=drive_link
+Презентация и отчет доступны по ссылке https://drive.google.com/drive/folders/1zn9vIxMhCZ5EGMgDUEpBej1tAiiAcde7?usp=sharing
 
 Pilix помогает мастерской спланировать раскрой листов, досок и погонажа. Приложение формирует карту деталей, показывает материал к закупке и позволяет вернуть пригодные остатки на склад.
 
