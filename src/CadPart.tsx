@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react'
 import { normalized, svgPath } from './contours'
-import { readDXFFile } from './dxfImport'
+import { readCADFile } from './cadImport'
 import { millimeters } from './Measures'
 import { blank } from './model'
 import { errorMessage, type Part } from './types'
-import sampleDXF from '../examples/star-100.dxf?raw'
+import sampleDXF from '../examples/routed-panel-320x180.dxf?raw'
 
-const sampleFilename = 'star-100.dxf'
+const sampleFilename = 'routed-panel-320x180.dxf'
 const sampleURL = 'data:application/dxf;charset=utf-8,' + encodeURIComponent(sampleDXF)
 
 type Preview = {
@@ -32,9 +32,9 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
     setLoading(!!file)
     if (!file) return
     try {
-      const next = await readDXFFile(file)
+      const next = await readCADFile(file)
       if (id !== request.current) return
-      setName(file.name.replace(/\.dxf$/i, ''))
+      setName(file.name.replace(/\.(dxf|cdw)$/i, ''))
       setDrawing({ shape: normalized(next.paths), path: svgPath(next.paths), unit: next.unit })
     } catch (reason) {
       if (id === request.current) setError(errorMessage(reason))
@@ -64,15 +64,15 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
   return (
     <>
       <p>
-        Загрузите плоскую деталь в формате .dxf. Для чертежа .cdw или фрагмента .frw выберите в
-        КОМПАС «Файл → Сохранить как → AutoCAD DXF» и сохраните контур в масштабе 1:1.
+        Загрузите контур одной детали в масштабе 1:1. Для CDW нужен локальный запуск Pilix на
+        Windows с установленным КОМПАС‑3D.
       </p>
       <label>
-        Файл детали DXF
+        Файл контура
         <input
           ref={fileInput}
           type="file"
-          accept=".dxf"
+          accept=".dxf,.cdw"
           onChange={(event) => void load(event.target.files?.[0])}
         />
       </label>
@@ -84,7 +84,7 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
             void load(new File([sampleDXF], sampleFilename))
           }}
         >
-          Попробовать на звёздочке
+          Открыть пример панели
         </button>
         <a href={sampleURL} download={sampleFilename}>
           Скачать пример DXF
@@ -97,7 +97,7 @@ export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: (
             <svg
               viewBox={[-shape.w * 0.06, -shape.h * 0.06, shape.w * 1.12, shape.h * 1.12].join(' ')}
               role="img"
-              aria-label="Контур детали из DXF"
+              aria-label="Контур импортированной детали"
             >
               <path
                 d={drawing.path}

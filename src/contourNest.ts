@@ -1,4 +1,5 @@
 import { insideDisc } from './disc'
+import { compactLeft, tightenRow } from './compactContours'
 import { separated } from './geometry'
 import { purchasedIds, stockCandidates } from './stockCandidates'
 import type { Board, CalculationInput, Paths, Rect } from './types'
@@ -180,6 +181,15 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
     const local = outline({ ...p, x: 0, y: 0, w, h, turned })
     function valid(c: Pick<Rect, 'x' | 'y'>) {
       const q = { ...p, x: c.x, y: c.y, w, h, turned, rotate: turned }
+      if (
+        !b.disc &&
+        !b.contour &&
+        (q.x < margin - 1e-8 ||
+          q.y < margin - 1e-8 ||
+          q.x + w > b.w - margin + 1e-8 ||
+          q.y + h > b.h - margin + 1e-8)
+      )
+        return false
       if (
         !economic &&
         b.parts.some(
@@ -385,6 +395,10 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
   return boards
     .filter((b) => b.parts.length)
     .map((b) => {
+      if (economic && b.parts.length > 1 && b.parts.some((p) => p.contour)) {
+        b.parts = compactLeft(s, b)
+        b.parts = tightenRow(s, b)
+      }
       const signature = JSON.stringify([
         s.k,
         s.m,

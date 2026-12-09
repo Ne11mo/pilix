@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { area, bounds, signed } from '../src/contours'
+import { area, bounds, metrics, normalized, signed } from '../src/contours'
 import { readDXF } from '../src/dxfImport'
-import { drawing, entity, line, polyline, circle } from './dxfFixture'
+import { calculate, sample } from '../src/model'
+import type { Part } from '../src/types'
+import { drawing, entity, line, polyline, circle, roundedPlateDXF } from './dxfFixture'
 
 test('joins shuffled/reversed lines and a counterclockwise arc, keeps an offset hole and CAD orientation', () => {
   const shape = readDXF(
@@ -19,6 +21,28 @@ test('joins shuffled/reversed lines and a counterclockwise arc, keeps an offset 
   const hole = shape.paths.find((r) => signed(r) < 0)!
   assert.deepEqual(bounds([hole]), { x: 10, y: 5, w: 10, h: 10 })
   assert.ok(Math.abs(area(shape.paths) - (3200 + 175 * Math.PI)) < 3)
+})
+
+test('keeps a rounded DXF plate at the usable corner when the sheet shrinks', () => {
+  const { paths } = readDXF(roundedPlateDXF())
+  const { w, h, contour } = normalized(paths)
+  const part = { ...sample.parts[0], w, h, contour, q: 1, shape: 'Контур' } satisfies Part
+  for (const m of [0, 8]) {
+    const order = { ...sample, k: 3, m, parts: [part], inventory: [] }
+    assert.deepEqual(
+      calculate(order)[0].parts.map(({ x, y }) => [x, y]),
+      [[m, m]],
+    )
+
+    const resized = { ...order, w: 244, h: 122 }
+    const [board] = calculate(resized)
+    const [piece] = board.parts
+    assert.deepEqual([piece.x, piece.y, piece.w, piece.h], [m, m, 120, 60])
+    assert.ok(
+      metrics(resized, [board]).credit >
+        metrics(resized, [{ ...board, parts: [{ ...piece, x: m + 15.5 }] }]).credit,
+    )
+  }
 })
 
 test('applies drawing units and bulges to a closed lightweight polyline including its final edge', () => {
@@ -47,6 +71,31 @@ test('imports legacy 2D POLYLINE, assumes mm for unitless DXF and skips sheet-sp
   )
   assert.match(unit, /мм.*не указаны/)
   assert.equal(area(paths), 200)
+})
+
+test('joins both knot spans of a quadratic SPLINE to the rest of the outline', () => {
+  const arch = entity(
+    'SPLINE',
+    70,
+    8,
+    71,
+    2,
+    72,
+    8,
+    73,
+    5,
+    ...[0, 0, 0, 1, 1, 3, 3, 3].flatMap((knot) => [40, knot]),
+    ...[
+      [0, 0],
+      [20, 20],
+      [40, 20],
+      [60, 20],
+      [80, 0],
+    ].flatMap(([x, y]) => [10, x, 20, y, 30, 0]),
+  )
+  const { paths } = readDXF(drawing(arch, line(80, 0, 0, 0)))
+  assert.deepEqual(bounds(paths), { x: 0, y: 0, w: 80, h: 20 })
+  assert.ok(Math.abs(area(paths) - 3200 / 3) < 3)
 })
 
 test('refuses partial, ambiguous and non-planar drawings without silently dropping geometry', () => {

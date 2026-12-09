@@ -853,6 +853,10 @@ dialog h3 {
   padding: 6px 0;
 }
 .resetLayout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
   position: absolute;
   right: 10px;
   top: 10px;

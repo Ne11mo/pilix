@@ -13,31 +13,32 @@ test('Автономный HTML открывает карту без серве�
   expect(errors).toEqual([])
 })
 
-test('Пример DXF открывается и скачивается в автономном HTML', async ({ page, context }) => {
+test('Пример панели в DXF открывается и скачивается без сети', async ({ page, context }) => {
   await context.setOffline(true)
   await page.goto(pathToFileURL(resolve('dist/workshop.html')).href)
   await page.locator('.working .orderRow').first().click()
   await page.getByRole('button', { name: 'Добавить', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'КОМПАС / DXF' }).click()
-  await dialog.getByRole('button', { name: 'Попробовать на звёздочке' }).click()
-  await expect(dialog.locator('figcaption')).toHaveText('100 × 100 мм · Отверстий: 1')
+  await dialog.getByRole('button', { name: 'Импорт CAD' }).click()
+  await dialog.getByRole('button', { name: 'Открыть пример панели' }).click()
+  await expect(dialog.locator('figcaption')).toHaveText('320 × 180 мм · Отверстий: 4')
   const pending = page.waitForEvent('download')
   await dialog.getByRole('link', { name: 'Скачать пример DXF' }).click()
   const download = await pending
-  expect(download.suggestedFilename()).toBe('star-100.dxf')
+  const name = 'routed-panel-320x180.dxf'
+  expect(download.suggestedFilename()).toBe(name)
   const path = await download.path()
-  if (!path) throw Error('Файл DXF не скачался')
-  expect(await readFile(path)).toEqual(await readFile(resolve('examples/star-100.dxf')))
-  await dialog.getByLabel('Файл детали DXF').setInputFiles({
+  if (!path) throw Error(`Файл ${name} не скачался`)
+  expect(await readFile(path)).toEqual(await readFile(resolve('examples', name)))
+  await dialog.getByLabel('Файл контура').setInputFiles({
     name: 'Звёздочка.cdw',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('KF'),
   })
-  await expect(dialog.getByRole('alert')).toContainText('Звёздочка.cdw')
+  await expect(dialog.getByRole('alert')).toContainText('В автономном HTML загрузите DXF')
   await expect(dialog.getByRole('button', { name: 'Добавить в спецификацию' })).toBeDisabled()
-  await dialog.getByRole('button', { name: 'Попробовать на звёздочке' }).click()
+  await dialog.getByRole('button', { name: 'Открыть пример панели' }).click()
   await dialog.getByRole('button', { name: 'Добавить в спецификацию' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.parts input[value="star-100"]')).toBeVisible()
+  await expect(page.locator('.parts input[value="routed-panel-320x180"]')).toBeVisible()
 })

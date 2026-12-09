@@ -238,9 +238,15 @@ export function fragmentation(pieces: Paths[], min: number) {
   const sizes = pieces.map(area).filter((v) => v >= 0.1)
   const largest = Math.max(0, ...sizes),
     detached = sizes.reduce((a, v) => a + v, 0) - largest
+  // Charge small offcuts in proportion to their area, with the full surcharge
+  // reserved for larger fragments. The largest piece incurs no surcharge.
+  const maxSurcharge = min * min * 0.25
+  const surcharge =
+    sizes.reduce((sum, size) => sum + Math.min(size, maxSurcharge), 0) -
+    Math.min(largest, maxSurcharge)
   return {
     largest,
     fragments: sizes.length,
-    penalty: detached + Math.max(0, sizes.length - 1) * min * min * 0.25,
+    penalty: detached + surcharge,
   }
 }

@@ -1,5 +1,6 @@
 import type { Paths, Point } from './types'
 import { partPaths } from './dxfTopology'
+import { flattenCurve } from './flattenCurve'
 
 type Field = [number, string]
 type RecordDXF = { type: string; fields: Field[] }
@@ -11,6 +12,8 @@ export async function readDXFFile(file: File) {
     throw Error(
       'Вы выбрали 3D-модель .m3d. Создайте в КОМПАС плоский вид нужной грани и экспортируйте его в AutoCAD DXF.',
     )
+  if (/\.dwg$/i.test(file.name))
+    throw Error('Откройте DWG в CAD и сохраните контур детали как текстовый AutoCAD DXF.')
   if (/\.(cdw|frw)$/i.test(file.name))
     throw Error(
       '«' +
@@ -110,25 +113,31 @@ function parseFile(text: string) {
 
 const quarter = Math.PI / 2,
   turn = 4 * quarter
-// Split at the extrema first so the polygon has the CAD bounding dimensions.
-function arc(center: Point, radius: number, start: number, sweep: number): Point[] {
+const curveTolerance = 0.05
+function sampleArc(
+  at: (t: number) => Point,
+  radius: number,
+  start: number,
+  sweep: number,
+  extrema = [0, quarter],
+): Point[] {
   if (!(radius > 0) || !Number.isFinite(radius) || !Number.isFinite(sweep) || sweep === 0)
     throw Error('В DXF некорректная дуга или окружность.')
   const stop = start + sweep,
     sign = Math.sign(sweep)
   const cuts = [start, stop]
-  for (
-    let i = Math.floor(Math.min(start, stop) / quarter) + 1;
-    i < Math.max(start, stop) / quarter;
-    i++
-  )
-    cuts.push(i * quarter)
+  // Sample extrema exactly to preserve the CAD bounding dimensions.
+  for (const origin of extrema) {
+    const min = Math.min(start, stop),
+      max = Math.max(start, stop)
+    for (let i = Math.floor((min - origin) / Math.PI) + 1; i < (max - origin) / Math.PI; i++)
+      cuts.push(origin + i * Math.PI)
+  }
   cuts.sort((a, b) => sign * (a - b))
-  const maxAngle = Math.min(quarter / 2, 4 * Math.asin(Math.sqrt(Math.min(1, 0.05 / (2 * radius)))))
-  const at = (a: number): Point => [
-    center[0] + radius * Math.cos(a),
-    center[1] + radius * Math.sin(a),
-  ]
+  const maxAngle = Math.min(
+    quarter / 2,
+    4 * Math.asin(Math.sqrt(Math.min(1, curveTolerance / (2 * radius)))),
+  )
   const path = [at(start)]
   for (let i = 1; i < cuts.length; i++) {
     const span = cuts[i] - cuts[i - 1],
@@ -137,6 +146,109 @@ function arc(center: Point, radius: number, start: number, sweep: number): Point
     for (let j = 1; j <= n; j++) path.push(at(cuts[i - 1] + (span * j) / n))
   }
   return path
+}
+
+function arc(center: Point, radius: number, start: number, sweep: number) {
+  return sampleArc(
+    (t) => [center[0] + radius * Math.cos(t), center[1] + radius * Math.sin(t)],
+    radius,
+    start,
+    sweep,
+  )
+}
+
+function ellipse(fields: Field[], center: Point, [x, y]: Point) {
+  const ratio = get(fields, 40),
+    delta = get(fields, 42) - get(fields, 41),
+    start = get(fields, 41) % turn
+  if (!(ratio > 0 && ratio <= 1) || !(Math.abs(delta) <= turn + 1e-8)) throw badFile()
+  const loop = Math.abs(Math.abs(delta) - turn) <= 1e-8
+  const sweep = loop ? turn : (delta + turn) % turn
+  const u = -y * ratio,
+    v = x * ratio
+  const path = sampleArc(
+    (t) => [
+      center[0] + x * Math.cos(t) + u * Math.sin(t),
+      center[1] + y * Math.cos(t) + v * Math.sin(t),
+    ],
+    Math.hypot(x, y),
+    start,
+    sweep,
+    [Math.atan2(u, x), Math.atan2(v, y)],
+  )
+  return { path, loop }
+}
+
+function spline(fields: Field[], scale: number, checkElevation: (z: number) => void) {
+  const unsupported = () =>
+    Error(
+      'Поддерживаются плоские непериодические SPLINE 1–3 степени с контрольными точками и без весов. Для остальных экспортируйте полилинию.',
+    )
+  const values = (code: number) =>
+    fields.filter(([key]) => key === code).map(([, value]) => number(value))
+  const flags = get(fields, 70, 0),
+    degree = get(fields, 71, 0),
+    knots = values(40),
+    xs = values(10),
+    ys = values(20),
+    zs = values(30)
+  if (flags & 6 || ![1, 2, 3].includes(degree) || values(41).some((w) => w !== 1))
+    throw unsupported()
+  if (
+    xs.length <= degree ||
+    xs.length !== ys.length ||
+    (zs.length && zs.length !== xs.length) ||
+    get(fields, 73) !== xs.length ||
+    get(fields, 72) !== knots.length ||
+    knots.length !== xs.length + degree + 1 ||
+    knots.some((k, i) => i > 0 && k < knots[i - 1])
+  )
+    throw badFile()
+  const end = xs.length
+  if (
+    knots[0] !== knots[degree] ||
+    knots[end] !== knots[knots.length - 1] ||
+    knots[degree] === knots[end] ||
+    knots.slice(degree + 1, end + 1).some((k, i) => k === knots[i + 1])
+  )
+    throw unsupported()
+  for (let i = 0; i < end; i++) checkElevation(zs[i] ?? 0)
+  const points: Point[] = xs.map((x, i) => [x * scale, ys[i] * scale])
+  const path = [points[0]]
+  for (let span = degree; span < end; span++) {
+    const a = knots[span],
+      b = knots[span + 1]
+    if (a === b) continue
+    // de Boor evaluation on this knot span, including its endpoint limit.
+    const at = (t: number) => {
+      const row = points.slice(span - degree, span + 1)
+      for (let r = 1; r <= degree; r++) {
+        for (let j = degree; j >= r; j--) {
+          const i = span - degree + j
+          const u = (t - knots[i]) / (knots[i + degree - r + 1] - knots[i])
+          row[j] = row[j - 1].map((p, k) => p + (row[j][k] - p) * u) as Point
+        }
+      }
+      return row[degree]
+    }
+    const first = path[path.length - 1],
+      last = at(b)
+    // Every span is a cubic (possibly lower degree). Recover its Bézier controls at thirds.
+    const one = at(a + (b - a) / 3),
+      two = at(a + (2 * (b - a)) / 3)
+    const control = (swap: boolean): Point => {
+      const [p, q, l, r] = swap ? [two, one, last, first] : [one, two, first, last]
+      return [0, 1].map(
+        (i) => l[i] + (6 * (p[i] - l[i]) - 3 * (q[i] - l[i]) + (2 * (r[i] - l[i])) / 3) / 2,
+      ) as Point
+    }
+    flattenCurve([first, control(false), control(true), last], path, curveTolerance)
+    if (path.length > maxVertices) throw tooComplex()
+  }
+  const loop = Boolean(flags & 1)
+  const last = path[path.length - 1]
+  if (loop && Math.hypot(last[0] - path[0][0], last[1] - path[0][1]) > 0.01) throw badFile()
+  return { path, loop }
 }
 
 function polyPath(vertices: Vertex[], closed: boolean) {
@@ -150,7 +262,7 @@ function polyPath(vertices: Vertex[], closed: boolean) {
       dy = b[1] - a[1],
       length = Math.hypot(dx, dy)
     if (bulge && length === 0) throw badFile()
-    if ((Math.abs(bulge) * length) / 2 > 0.05) {
+    if ((Math.abs(bulge) * length) / 2 > curveTolerance) {
       const offset = (1 / bulge - bulge) / 4
       const center: Point = [a[0] + dx / 2 - dy * offset, a[1] + dy / 2 + dx * offset]
       const curve = arc(
@@ -221,7 +333,7 @@ export function readDXF(text: string): { paths: Paths; unit: string } {
       throw Error(
         'В DXF есть вставка блока (INSERT). Откройте исходный фрагмент детали в КОМПАС и сохраните его отдельно в DXF.',
       )
-    if (!['LINE', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE'].includes(type))
+    if (!['LINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'LWPOLYLINE', 'POLYLINE'].includes(type))
       throw Error(
         'Объект ' +
           type +
@@ -234,7 +346,7 @@ export function readDXF(text: string): { paths: Paths; unit: string } {
       get(fields, 39, 0) !== 0
     )
       throw flatOnly()
-    checkElevation(get(fields, type === 'LWPOLYLINE' ? 38 : 30, 0))
+    if (type !== 'SPLINE') checkElevation(get(fields, type === 'LWPOLYLINE' ? 38 : 30, 0))
     let path: Point[],
       loop = false
     if (type === 'LINE') {
@@ -246,6 +358,11 @@ export function readDXF(text: string): { paths: Paths; unit: string } {
       const end = loop ? turn : ((get(fields, 51) % 360) * Math.PI) / 180
       const sweep = loop ? turn : (((end - start) % turn) + turn) % turn
       path = arc(point(fields), get(fields, 40) * scale, start, sweep)
+    } else if (type === 'ELLIPSE') {
+      if (get(fields, 31, 0) !== 0) throw flatOnly()
+      ;({ path, loop } = ellipse(fields, point(fields), point(fields, 11)))
+    } else if (type === 'SPLINE') {
+      ;({ path, loop } = spline(fields, scale, checkElevation))
     } else {
       const flags = get(fields, 70, 0)
       if (flags & ~129)
@@ -260,6 +377,7 @@ export function readDXF(text: string): { paths: Paths; unit: string } {
             })
       path = polyPath(vertices, loop)
     }
+    if (!path.every((p) => p.every(Number.isFinite))) throw badFile()
     count += path.length
     if (count > maxVertices) throw tooComplex()
     if (loop) closed.push(path)

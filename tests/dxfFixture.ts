@@ -12,3 +12,22 @@ export const drawing = (...entities: string[]) =>
   entities.join('') +
   entity('ENDSEC') +
   entity('EOF')
+
+export function roundedPlateDXF() {
+  const bulge = Math.tan(Math.PI / 8)
+  const corners = [
+    [8, 0, 0],
+    [112, 0, bulge],
+    [120, 8, 0],
+    [120, 52, bulge],
+    [112, 60, 0],
+    [8, 60, bulge],
+    [0, 52, 0],
+    [0, 8, bulge],
+  ]
+  return drawing(
+    entity('LWPOLYLINE', 90, 8, 70, 1, ...corners.flatMap(([x, y, b]) => [10, x, 20, y, 42, b])),
+    circle(20, 30, 4),
+    circle(100, 30, 4),
+  )
+}

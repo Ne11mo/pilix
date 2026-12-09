@@ -23,6 +23,7 @@ type ViewDrag = {
 type Pointer = React.PointerEvent<Element>
 import { LiveRotation } from './LiveRotation'
 import { layoutKey } from './manualRotation'
+import { compactLeft } from './compactContours'
 import { InstanceRotation } from './InstanceRotation'
 import { PartsTable } from './PartsTable'
 import { ConfirmRemoval, NewOrderForm, OrderNameInput, Orders } from './Orders'
@@ -552,6 +553,18 @@ export default function App() {
     if (innerWidth < 820) H(true)
   }
   const livePiece = !three && tool === 'piece' && board?.parts.find((p) => p.uid === liveUid)
+  function compactMap() {
+    if (!board) return
+    const parts = compactLeft(s, board)
+    if (parts.every((p, i) => p === board.parts[i])) {
+      Notice('Детали уже сдвинуты влево до упора')
+      return
+    }
+    const coords = Object.fromEntries(parts.map(({ uid, x, y }) => [uid, { x, y }]))
+    edit('positions', { ...s.positions, [board.id]: { signature: board.signature, coords } })
+    Live(null)
+    Notice('Детали сдвинуты влево')
+  }
   function saveRotation(piece: PlacedPart) {
     if (!board || piece.angle == null) return
     const angle = piece.angle
@@ -807,7 +820,7 @@ export default function App() {
                     Детали <small>{s.parts.length}</small>
                   </h2>
                   <button
-                    title="Создать детали или загрузить таблицу и плоский контур КОМПАС / DXF"
+                    title="Создать детали или загрузить таблицу и плоский контур DXF / CDW"
                     onClick={() => M('add')}
                   >
                     <Plus size={15} />
@@ -909,16 +922,20 @@ export default function App() {
                 }}
               >
                 {(s.manualBase || Object.keys(s.positions || {}).length > 0) && (
-                  <button
-                    className="resetLayout"
-                    onClick={() => {
-                      S((prev) => ({ ...prev, manualBase: null, positions: {} }))
-                      Live(null)
-                      Notice('Автоматическая раскладка восстановлена')
-                    }}
-                  >
-                    Вернуть автораскладку
-                  </button>
+                  <div className="resetLayout" onPointerDown={(e) => e.stopPropagation()}>
+                    {board && board.parts.length > 1 && board.parts.some((p) => p.contour) && (
+                      <button onClick={compactMap}>Уплотнить влево</button>
+                    )}
+                    <button
+                      onClick={() => {
+                        S((prev) => ({ ...prev, manualBase: null, positions: {} }))
+                        Live(null)
+                        Notice('Автоматическая раскладка восстановлена')
+                      }}
+                    >
+                      Вернуть автораскладку
+                    </button>
+                  </div>
                 )}
                 <div className="caption">
                   {board?.stock

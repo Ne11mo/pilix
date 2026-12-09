@@ -9,6 +9,7 @@ const fields = { name: 'Название', w: 'Длина / диаметр', h: 
 type Field = keyof typeof fields
 const numericFields: Field[] = ['name', 'w', 'h', 'q']
 const columnFields = { ...fields, shape: 'Форма' }
+const cadMode = 'Импорт CAD'
 function csv(text: string) {
   const sep = text.split(/\r?\n/)[0].includes('\t')
     ? '\t'
@@ -125,7 +126,7 @@ export function Add({
       <div className="seg importModes">
         {(bar(s)
           ? ['Вручную', 'Таблица Excel / CSV']
-          : ['Вручную', 'Таблица Excel / CSV', 'КОМПАС / DXF', 'Векторный контур']
+          : ['Вручную', 'Таблица Excel / CSV', cadMode, 'Векторный контур']
         ).map((v) => (
           <button
             key={v}
@@ -139,7 +140,7 @@ export function Add({
           </button>
         ))}
       </div>
-      {mode === 'КОМПАС / DXF' ? (
+      {mode === cadMode ? (
         <CadPart add={apply} close={close} />
       ) : mode === 'Векторный контур' ? (
         <Vector
@@ -300,7 +301,7 @@ export function Add({
         </>
       )}
       {err && <p role="alert">{err}</p>}
-      {mode !== 'КОМПАС / DXF' && (
+      {mode !== cadMode && (
         <footer>
           <button onClick={close}>Отмена</button>
           {mode !== 'Векторный контур' && (
