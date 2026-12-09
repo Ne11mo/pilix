@@ -156,6 +156,10 @@ export function finishOrder(s: ShopState, boards: Board[], returns: Stock[]): Sh
   if (s.emptyCatalog || s.completed || !boards.length)
     throw Error('Для завершения нужен открытый заказ с рассчитанной картой.')
   const consumed = new Set(boards.filter((b) => b.stock).map((b) => b.id))
+  const available = new Set(s.inventory.filter((item) => !item.reserved).map((item) => item.id))
+  for (const id of consumed) {
+    if (!available.has(id)) throw Error('Остаток ' + id + ' недоступен. Пересчитайте заказ.')
+  }
   return {
     ...s,
     completed: { at: new Date().toISOString(), boards: boards, returns: returns.map((r) => r.id) },

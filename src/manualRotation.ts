@@ -1,5 +1,6 @@
 import type { CalculationInput, Paths, PlacedPart } from './types'
 import { normalized, outline } from './contours'
+import { stockCandidates } from './stockCandidates'
 
 export function currentAngle(p: Pick<PlacedPart, 'angle' | 'rotate'>) {
   return Number(p.angle ?? (p.rotate ? 90 : 0))
@@ -20,7 +21,7 @@ export function turnPiece(piece: PlacedPart, angle: number, dx = 0, dy = 0) {
 }
 // A hand-arranged map is valid only for the specification and stock it was made from.
 export function layoutKey(s: CalculationInput) {
-  const item = s.inventory?.find((i) => i.id === s.source)
+  const stock = stockCandidates(s)
   return JSON.stringify([
     s.kind,
     s.w,
@@ -32,7 +33,7 @@ export function layoutKey(s: CalculationInput) {
     s.parts,
     s.source,
     s.purchase,
-    item,
+    stock.length > 1 ? stock : stock[0],
     s.minRemnant,
     s.returnPercent,
   ])

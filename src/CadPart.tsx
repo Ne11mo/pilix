@@ -1,0 +1,121 @@
+import { useRef, useState } from 'react'
+import { normalized, svgPath } from './contours'
+import { readDXFFile } from './dxfImport'
+import { millimeters } from './Measures'
+import { blank } from './model'
+import { errorMessage, type Part } from './types'
+
+type Preview = {
+  shape: ReturnType<typeof normalized>
+  path: string
+  unit: string
+}
+
+export function CadPart({ add, close }: { add: (parts: Part[]) => void; close: () => void }) {
+  const [drawing, setDrawing] = useState<Preview | null>(null)
+  const [name, setName] = useState('')
+  const [quantity, setQuantity] = useState('1')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const request = useRef(0)
+  const shape = drawing?.shape
+
+  async function load(file?: File) {
+    const id = ++request.current
+    setError('')
+    setDrawing(null)
+    setLoading(!!file)
+    if (!file) return
+    try {
+      const next = await readDXFFile(file)
+      if (id !== request.current) return
+      setName(file.name.replace(/\.dxf$/i, ''))
+      setDrawing({ shape: normalized(next.paths), path: svgPath(next.paths), unit: next.unit })
+    } catch (reason) {
+      if (id === request.current) setError(errorMessage(reason))
+    } finally {
+      if (id === request.current) setLoading(false)
+    }
+  }
+  function submit() {
+    if (!shape) return
+    try {
+      add([
+        {
+          ...blank(),
+          name: name.trim(),
+          q: Number(quantity),
+          shape: 'Контур',
+          w: shape.w,
+          h: shape.h,
+          contour: shape.contour,
+        },
+      ])
+      close()
+    } catch (reason) {
+      setError(errorMessage(reason))
+    }
+  }
+  return (
+    <>
+      <p>
+        В КОМПАС сохраните плоский контур одной детали с отверстиями в масштабе 1:1 через «Файл →
+        Сохранить как → AutoCAD DXF».
+      </p>
+      <label>
+        Файл детали DXF
+        <input type="file" accept=".dxf" onChange={(event) => void load(event.target.files?.[0])} />
+      </label>
+      {loading && <p role="status">Читаем контур…</p>}
+      {drawing && shape && (
+        <>
+          <figure className="cadPreview">
+            <svg
+              viewBox={[-shape.w * 0.06, -shape.h * 0.06, shape.w * 1.12, shape.h * 1.12].join(' ')}
+              role="img"
+              aria-label="Контур детали из DXF"
+            >
+              <path
+                d={drawing.path}
+                fill="#97c8cf"
+                stroke="var(--ink)"
+                strokeWidth="1.5"
+                vectorEffect="non-scaling-stroke"
+                fillRule="evenodd"
+              />
+            </svg>
+            <figcaption>
+              {millimeters(shape.w)} × {millimeters(shape.h)} мм · Отверстий:{' '}
+              {shape.contour.length - 1}
+            </figcaption>
+          </figure>
+          <p>Единицы файла — {drawing.unit}.</p>
+          <div className="dimensions">
+            <label>
+              Название детали
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              Количество
+              <input
+                type="number"
+                min="1"
+                max="2000"
+                step="1"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
+            </label>
+          </div>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        <button onClick={close}>Отмена</button>
+        <button className="primary" disabled={!drawing || loading} onClick={submit}>
+          Добавить в спецификацию
+        </button>
+      </footer>
+    </>
+  )
+}

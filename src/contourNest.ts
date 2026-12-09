@@ -1,3 +1,6 @@
+import { insideDisc } from './disc'
+import { separated } from './geometry'
+import { purchasedIds, stockCandidates } from './stockCandidates'
 import type { Board, CalculationInput, Paths, Rect } from './types'
 import type { NestShape } from './trianglePairs'
 import type { OutlineShape } from './contours'
@@ -75,6 +78,7 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
   const kerf = Number(s.k),
     margin = Number(s.m)
   const medium = usableBoundary(s, b)
+  if (!medium.length) return null
   const keepOut = combine(b.parts.flatMap((q) => grow(outline(q), kerf)))
   const vacant = combine(medium, keepOut, 'difference')
   const pockets = b.parts
@@ -110,6 +114,7 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
         around(r, 0)
         around({ x: r.x + kerf, y: r.y + kerf, w: r.w - 2 * kerf, h: r.h - 2 * kerf }, 0)
       }
+    if (b.disc) add((b.w - w) / 2, (b.h - h) / 2, 1)
     const r = bounds(medium)
     around(r, 1)
     for (const ring of vacant) {
@@ -187,6 +192,18 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
       )
         return false
       const shape: Paths = local.map((r) => r.map(([x, y]) => [x + c.x, y + c.y]))
+      if (b.disc && !b.contour && !q.contour) {
+        // Polygon offsets approximate a circle and can reject a concentric
+        // part whose diameter exactly matches the clear diameter of the disc.
+        return (
+          insideDisc(b.w, q, margin) &&
+          b.parts.every((o) =>
+            o.contour
+              ? area(combine(shape, grow(outline(o), kerf), 'intersection')) < 0.001
+              : separated(q, o, kerf),
+          )
+        )
+      }
       return area(combine(shape, vacant, 'difference')) < 0.001
     }
     let bestPosition = null,
@@ -261,7 +278,7 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
   return best
 }
 export function contourNest(s: NestSettings, economic: boolean, order = 0): Board[] {
-  const item = s.inventory?.find((i) => i.id === s.source),
+  const rack = stockCandidates(s),
     purchase = (s.source && s.purchase) || s
   const make = (v: OutlineShape, stock: boolean, id: string): NestBoard => ({
     id,
@@ -274,7 +291,7 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
     cuts: [],
     free: [],
   })
-  const boards = item ? [make(item, true, item.id)] : [],
+  const boards = rack.map((item) => make(item, true, item.id)),
     parts = s.parts.flatMap((p) =>
       Array.from({ length: +p.q }, (_, i) => ({
         angle: instanceAngle(p, i),
@@ -301,7 +318,7 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
             b.w * b.h - a.w * a.h
           : b.w * b.h - a.w * a.h,
   )
-  let count = 0
+  const nextId = purchasedIds(rack)
   const consumed = new Set<string>(),
     triangleGroups = new Map<string, typeof parts>()
   if (s.pairTriangles)
@@ -322,7 +339,7 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
         ?.find((q) => !consumed.has(q.uid) && complementary(p, q))
       const options = mate ? pairOptions(p, mate, +s.k) : []
       if (mate && options.length) {
-        const fresh = make(purchase, false, 'Лист ' + (count + 1))
+        const fresh = make(purchase, false, '')
         let paired = false
         for (const board of [...boards, fresh]) {
           for (const option of options) {
@@ -332,14 +349,18 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
               ...option.members.map((q) => ({ ...q, x: q.x + block.x, y: q.y + block.y })),
             )
             if (board === fresh) {
+              board.id = nextId()
               boards.push(board)
-              count++
             }
             consumed.add(mate.uid)
             paired = true
             break
           }
           if (paired) break
+          // Give each remnant a chance to take a single triangle before pairing
+          // on another blank, especially when two small remnants fit one each.
+          if (board.stock && (search(s, board, p, economic) || search(s, board, mate, economic)))
+            break
         }
         if (paired) continue
       }
@@ -354,7 +375,7 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
       }
     }
     if (!done) {
-      const b = make(purchase, false, 'Лист ' + ++count),
+      const b = make(purchase, false, nextId()),
         q = search(s, b, p, economic)
       if (!q) throw Error('Не помещается на заготовку: ' + p.label)
       b.parts.push(q)

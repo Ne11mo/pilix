@@ -1,14 +1,15 @@
+import { purchasedIds, stockCandidates } from './stockCandidates'
 import type { Board, CalculationInput, Rect } from './types'
 import type { NestRow } from './sheetNest'
 type Unit = { id: string; label: string; w: number; span: number }
-type Blank = { w: number; stock: boolean; left: number }
+type Blank = { id: string; w: number; stock: boolean; left: number }
 type Bin = Blank & { units: Unit[] }
 // Charge a kerf to each piece and add one kerf to the bar's usable length.
 // The last piece can then end flush with the far margin.
 const tolerance = 1e-8
 
-function bestFit(units: Unit[], rack: Blank | null, purchase: Blank): Bin[] {
-  const bins: Bin[] = rack ? [{ ...rack, units: [] }] : []
+function bestFit(units: Unit[], rack: Blank[], purchase: Blank): Bin[] | null {
+  const bins: Bin[] = rack.map((b) => ({ ...b, units: [] }))
   for (const p of units) {
     let best: Bin | undefined
     for (const bin of bins) {
@@ -17,7 +18,7 @@ function bestFit(units: Unit[], rack: Blank | null, purchase: Blank): Bin[] {
       if (bin.stock) break
     }
     if (!best) {
-      if (p.span > purchase.left + tolerance) throw Error('Не помещается на заготовку: ' + p.label)
+      if (p.span > purchase.left + tolerance) return null
       best = { ...purchase, units: [] }
       bins.push(best)
     }
@@ -29,7 +30,7 @@ function bestFit(units: Unit[], rack: Blank | null, purchase: Blank): Bin[] {
 
 // Fill each bar by trying quantities of each distinct length. Bounding the
 // alternatives keeps large orders responsive, including highly repeated rows.
-function fillByLength(units: Unit[], rack: Blank | null, purchase: Blank): Bin[] | null {
+function fillByLength(units: Unit[], rack: Blank[], purchase: Blank): Bin[] | null {
   const groups = new Map<number, Unit[]>()
   for (const p of units) {
     if (!groups.has(p.span)) groups.set(p.span, [])
@@ -37,10 +38,9 @@ function fillByLength(units: Unit[], rack: Blank | null, purchase: Blank): Bin[]
   }
   const bins: Bin[] = []
   let left = units.length,
-    stock = rack
+    stock = 0
   while (left) {
-    const bin: Bin = { ...(stock || purchase), units: [] }
-    stock = null
+    const bin: Bin = { ...(rack[stock++] || purchase), units: [] }
     const fits = [...groups].filter(([span, items]) => items.length && span <= bin.left + tolerance)
     if (!fits.length) {
       if (bin.stock) continue
@@ -85,12 +85,12 @@ function fillByLength(units: Unit[], rack: Blank | null, purchase: Blank): Bin[]
 // purchased bars. Bins with identical free length are interchangeable.
 function fitCount(
   units: Unit[],
-  rack: Blank | null,
+  rack: Blank[],
   purchase: Blank,
   count: number,
   budget: { left: number },
 ): Bin[] | null {
-  const bins: Bin[] = [...(rack ? [rack] : []), ...Array<Blank>(count).fill(purchase)].map((b) => ({
+  const bins: Bin[] = [...rack, ...Array<Blank>(count).fill(purchase)].map((b) => ({
     ...b,
     units: [],
   }))
@@ -118,13 +118,14 @@ function fitCount(
 export function barNest(s: CalculationInput, rows: NestRow[]) {
   const m = +s.m,
     k = +s.k
-  const blank = (w: number | string, stock: boolean): Blank => ({
+  const blank = (w: number | string, id: string): Blank => ({
+    id,
     w: +w,
-    stock,
+    stock: !!id,
     left: +w - 2 * m + k,
   })
-  const rack = s.source ? blank(s.w, true) : null,
-    purchase = blank(s.source && s.purchase ? s.purchase.w : s.w, false)
+  const rack = stockCandidates(s).map((b) => blank(b.w, b.id)),
+    purchase = blank(s.source && s.purchase ? s.purchase.w : s.w, '')
   const names = new Map(s.parts.map((p) => [p.id, p.name]))
   const units = rows
     .flatMap((row) =>
@@ -138,21 +139,31 @@ export function barNest(s: CalculationInput, rows: NestRow[]) {
     .sort((a, b) => b.w - a.w)
   const buys = (bins: Bin[]) => bins.reduce((n, b) => n + Number(!b.stock), 0)
   let best = bestFit(units, rack, purchase)
-  const needed = units.reduce((sum, p) => sum + p.span, 0) - (rack?.left || 0)
+  const needed =
+    units.reduce((sum, p) => sum + p.span, 0) -
+    rack.reduce((sum, b) => sum + Math.max(0, b.left), 0)
   const lowerBound = Math.max(0, Math.ceil((needed - tolerance) / purchase.left))
-  if (buys(best) > lowerBound) {
+  if (!best || buys(best) > lowerBound) {
     const alternative = fillByLength(units, rack, purchase)
-    if (alternative && buys(alternative) < buys(best)) best = alternative
+    if (alternative && (!best || buys(alternative) < buys(best))) best = alternative
   }
   if (units.length <= 80) {
     const budget = { left: 60000 }
-    while (buys(best) > lowerBound && budget.left > 0) {
+    if (!best) {
+      const purchasable = units.filter((p) => p.span <= purchase.left + tolerance).length
+      best = fitCount(units, rack, purchase, purchasable, budget)
+    }
+    while (best && buys(best) > lowerBound && budget.left > 0) {
       const trial = fitCount(units, rack, purchase, buys(best) - 1, budget)
       if (!trial) break
       best = trial
     }
   }
-  let number = 0
+  if (!best) {
+    const oversized = units.find((p) => p.span > purchase.left + tolerance)!
+    throw Error('Не помещается на заготовку: ' + oversized.label)
+  }
+  const nextId = purchasedIds(rack)
   return best.map((bin) => {
     let x = m
     const h = +s.h,
@@ -167,7 +178,7 @@ export function barNest(s: CalculationInput, rows: NestRow[]) {
     })
     if (x < bin.w - m - tolerance) free.push({ x, y: 0, w: bin.w - m - x, h })
     return {
-      id: bin.stock ? s.source! : 'Лист ' + ++number,
+      id: bin.stock ? bin.id : nextId(),
       stock: bin.stock,
       w: bin.w,
       h,

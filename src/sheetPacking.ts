@@ -1,3 +1,4 @@
+import { purchasedIds } from './stockCandidates'
 import type { Rect } from './types'
 interface Blank {
   id: string
@@ -85,6 +86,7 @@ export function estimate(
   cfg: { w: number; h: number; k: number },
   onPlace: (b: Bin, p: Rect & { name: string; grain: boolean }, r: Rect) => void,
   pattern = 0,
+  nextId = purchasedIds(stock),
 ) {
   const bins: Bin[] = [],
     used = new Set<string>(),
@@ -114,18 +116,17 @@ export function estimate(
     let f: ReturnType<typeof fit> = null
     for (const b of bins) {
       const candidate = fit(b)
-      if (
-        candidate &&
-        (!f ||
-          (candidate.b.source === 'rack' && f.b.source === 'sheet') ||
-          (candidate.b.source === f.b.source && candidate.score < f.score))
-      )
+      if (!candidate) continue
+      if (b.source === 'rack') {
         f = candidate
+        break
+      }
+      if (!f || candidate.score < f.score) f = candidate
     }
     if (!f) {
       const b = bin(
         {
-          id: 'Лист ' + (1 + bins.filter((x) => x.source === 'sheet').length),
+          id: nextId(),
           mat: p.mat,
           t: p.t,
           w: cfg.w,

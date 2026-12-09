@@ -30,7 +30,7 @@ export function Dashboard({
 }: DashboardProps) {
   const boards = calc.boards,
     count = boards.length,
-    fromStock = boards.filter((b) => b.stock).length,
+    fromStock = boards.filter((b) => b.stock),
     purchase = (s.source && s.purchase) || s
   return (
     <div className="home">
@@ -96,10 +96,10 @@ export function Dashboard({
                     мм
                   </p>
                   <dl>
-                    <dt>Со склада {fromStock ? '· ' + s.source : ''}</dt>
-                    <dd>{fromStock} шт.</dd>
+                    <dt title={fromStock.map((b) => b.id).join(', ')}>Со склада</dt>
+                    <dd>{fromStock.length} шт.</dd>
                     <dt>К закупке</dt>
-                    <dd>{count - fromStock} шт.</dd>
+                    <dd>{count - fromStock.length} шт.</dd>
                   </dl>
                 </>
               )}

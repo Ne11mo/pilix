@@ -211,6 +211,30 @@ small {
   background: var(--ink);
   color: var(--surface);
 }
+.importModes {
+  flex-wrap: wrap;
+}
+.importModes button {
+  flex: 1 1 7rem;
+}
+.cadPreview {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--base);
+}
+.cadPreview svg {
+  display: block;
+  width: 100%;
+  height: 155px;
+  padding: 8px;
+}
+.cadPreview figcaption {
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
 label {
   display: block;
   font-size: 12px;

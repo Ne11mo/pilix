@@ -168,6 +168,12 @@ export function Source({ s, pick, save, close, manage, remove, initialItem }: So
           {creating ? 'Скрыть форму' : '+ Принять остаток'}
         </button>
       </div>
+      {!manage && !!s.inventory.length && (
+        <p className="modeHint">
+          Выберите первый остаток. Если места не хватит, Pilix проверит другие подходящие остатки
+          перед закупкой.
+        </p>
+      )}
       {creating && (
         <form onSubmit={submit}>
           <label>

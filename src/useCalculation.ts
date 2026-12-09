@@ -5,7 +5,6 @@ import type { Calculation, CalculationInput } from './types'
 const empty: Calculation = { boards: [] }
 
 export function useCalculation(s: CalculationInput, enabled: boolean) {
-  const stock = s.inventory.find((item) => item.id === s.source)
   const input = useMemo<CalculationInput>(
     () => ({
       kind: s.kind,
@@ -17,7 +16,7 @@ export function useCalculation(s: CalculationInput, enabled: boolean) {
       parts: s.parts,
       material: s.material,
       source: s.source,
-      inventory: stock ? [stock] : [],
+      inventory: s.source && !s.completed ? s.inventory : [],
       purchase: s.purchase,
       manualBase: s.manualBase,
       positions: s.positions,
@@ -35,7 +34,7 @@ export function useCalculation(s: CalculationInput, enabled: boolean) {
       s.parts,
       s.material,
       s.source,
-      stock,
+      s.inventory,
       s.purchase,
       s.manualBase,
       s.positions,

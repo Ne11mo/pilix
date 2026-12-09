@@ -1,3 +1,4 @@
+import { stockCandidates, purchasedIds } from './stockCandidates'
 import type { Board, CalculationInput, Format, Order, Part } from './types'
 import type { LayoutBoard } from './geometry'
 import type { NestOptions } from './contourNest'
@@ -79,6 +80,8 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
   const [W, H, T] = dims(s).map(Number),
     k = Number(s.k),
     m = Number(s.m)
+  const rack = stockCandidates(s),
+    purchase = (s.source && s.purchase) || s
   if (
     ![W, H, T].every((n) => n > 0 && n <= 100000) ||
     s.k === '' ||
@@ -87,8 +90,7 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
     !Number.isFinite(m) ||
     k < 0 ||
     m < 0 ||
-    2 * m >= W ||
-    (!bar(s) && 2 * m >= H)
+    ![purchase, ...rack].some((b) => +b.w > 2 * m && (bar(s) || +b.h > 2 * m))
   )
     throw Error('Проверьте размеры заготовки, пропил и отступ.')
   s = { ...s, k, m }
@@ -118,13 +120,17 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
       grain: bar(s) || p.angle != null || !p.rotate,
     }
   })
+  // Leading circular blanks use analytic tangencies. Mixed shapes later in the
+  // queue need the contour solver so each part tries the rack in priority order.
+  const firstFlat = rack.findIndex((b) => b.shape !== 'Круг' || b.contour)
+  const leadingDiscs = bar(s) ? [] : rack.slice(0, firstFlat < 0 ? rack.length : firstFlat)
   const shaped =
     !bar(s) &&
     (s.parts.some(
       (p) =>
         p.shape === 'Контур' || Number(p.angle) % 360 || Object.keys(p.instanceAngles || {}).length,
     ) ||
-      s.inventory?.find((i) => i.id === s.source)?.contour)
+      rack.slice(leadingDiscs.length).some((b) => b.contour || b.shape === 'Круг'))
   if (shaped) {
     if (baseline) return contourNest(s, false)
     let best: Board[] | null = null,
@@ -169,20 +175,26 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
       applyPositions({ ...s, disc: b.disc, boundary: b.contour, w: b.w, h: b.h }, b),
     )
   }
-  const purchase = (s.source && s.purchase) || s
   const cfg = { w: +purchase.w - 2 * m, h: bar(s) ? +purchase.h : +purchase.h - 2 * m, k }
-  const disc =
-    s.source && s.inventory.find((i) => i.id === s.source)?.shape === 'Круг'
-      ? fillDisc(s, parts)
-      : null
-  const stock =
-    s.source && !disc
-      ? [{ id: s.source, mat: s.material, t: T, w: W - 2 * m, h: bar(s) ? H : H - 2 * m }]
-      : []
+  const discs: LayoutBoard[] = []
+  let remaining = parts
+  for (const item of leadingDiscs) {
+    if (!remaining.length) break
+    const result = fillDisc({ ...s, source: item.id, w: item.w, h: item.h }, remaining)
+    if (result.board.parts.length) discs.push(result.board)
+    remaining = result.rest
+  }
+  const stock = rack.slice(leadingDiscs.length).map((b) => ({
+    id: b.id,
+    mat: s.material,
+    t: T,
+    w: b.w - 2 * m,
+    h: bar(s) ? b.h : b.h - 2 * m,
+  }))
   function layout(pattern: number): LayoutBoard[] {
     const boards = new Map<string, Omit<LayoutBoard, 'id' | 'free'> & { used: number }>()
     const result = estimate(
-      disc ? disc.rest : parts,
+      remaining,
       stock,
       cfg,
       (b, p, r) => {
@@ -220,6 +232,7 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
         board.used += p.w * p.h * (circle ? Math.PI / 4 : 1)
       },
       pattern,
+      purchasedIds(rack),
     )
     if (result.missing.length)
       throw Error(
@@ -228,21 +241,25 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
     const resultBoards: LayoutBoard[] = [...boards].map(([id, b]) => ({
       ...b,
       id,
-      fill: b.used / (W * H),
+      fill: b.used / (b.w * b.h),
       free: result.remaining
         .filter((r) => r.boardId === id)
         .map((r) => ({ ...r, x: r.x + m, y: r.y + (bar(s) ? 0 : m) })),
     }))
-    if (disc?.board.parts.length) resultBoards.unshift(structuredClone(disc.board))
-    return resultBoards
+    const byId = new Map(resultBoards.map((b) => [b.id, b]))
+    return [
+      ...structuredClone(discs),
+      ...stock.flatMap((b) => byId.get(b.id) ?? []),
+      ...resultBoards.filter((b) => !b.stock),
+    ]
   }
   if (baseline) return refine(s, layout(0), false)
   if (bar(s)) {
     let best = refine(s, barNest(s, parts))
     if (Object.keys(s.positions || {}).length && !restoresPositions(s, best)) {
       for (const pattern of [0, 1, 2, 4]) {
-        const previous = refine(s, layout(pattern))
-        if (restoresPositions(s, previous)) {
+        const previous = attemptLayout(() => refine(s, layout(pattern)))
+        if (previous && restoresPositions(s, previous)) {
           best = previous
           break
         }
@@ -250,10 +267,11 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
     }
     return best.map((b) => applyPositions({ ...s, w: b.w, h: b.h }, b))
   }
-  let best = refine(s, layout(0))
-  for (const pattern of [1, 2, 4]) {
-    const trial = refine(s, layout(pattern))
-    if (cheaper(s, trial, best)) best = trial
+  let best: Board[] | null = null
+  const patterns = rack.length > 1 ? [0, 1, 2, 4, 3] : [0, 1, 2, 4]
+  for (const pattern of patterns) {
+    const trial = attemptLayout(() => refine(s, layout(pattern)))
+    if (trial && (!best || cheaper(s, trial, best))) best = trial
   }
   if (
     !bar(s) &&
@@ -261,17 +279,21 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
     parts.reduce((n, p) => n + p.q, 0) <= 120
   ) {
     const trial = attemptLayout(() => contourNest(s, true))
-    if (trial && cheaper(s, trial, best)) best = trial
+    if (trial && (!best || cheaper(s, trial, best))) best = trial
   }
-  const ordinary = refine(s, layout(0), false)
-  if (cheaper(s, ordinary, best)) best = ordinary
-  if (!disc && s.parts.every((p) => p.shape !== 'Круг') && !restoresPositions(s, best)) {
+  const ordinary = attemptLayout(() => refine(s, layout(0), false))
+  if (ordinary && (!best || cheaper(s, ordinary, best))) best = ordinary
+  if (
+    !leadingDiscs.length &&
+    s.parts.every((p) => p.shape !== 'Круг') &&
+    (!best || !restoresPositions(s, best))
+  ) {
     const rank = (bs: Board[]) => [
       bs.filter((b) => !b.stock).length,
       bs.length,
       bs.reduce((n, b) => n + clusterExtent(b.parts, m), 0),
     ]
-    let cost = rank(best)
+    let cost = best ? rank(best) : [Infinity, Infinity, Infinity]
     for (const [vertical, banded] of [
       [false, false],
       [true, false],
@@ -286,11 +308,15 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
       }
       const next = rank(trial),
         difference = next[0] - cost[0] || next[1] - cost[1] || next[2] - cost[2]
-      if (difference < -0.01 || (Math.abs(difference) <= 0.01 && cheaper(s, trial, best))) {
+      if (
+        difference < -0.01 ||
+        (Math.abs(difference) <= 0.01 && (!best || cheaper(s, trial, best)))
+      ) {
         best = trial
         cost = next
       }
     }
   }
+  if (!best) throw Error('Не помещается на заготовку: проверьте размеры деталей.')
   return best.map((b) => applyPositions({ ...s, disc: b.disc, w: b.w, h: b.h }, b))
 }

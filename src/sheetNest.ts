@@ -1,3 +1,4 @@
+import { purchasedIds, stockCandidates } from './stockCandidates'
 import type { Board, CalculationInput, Rect } from './types'
 export type NestRow = { name: string; w: number; h: number; q: number; grain: boolean }
 type Dimensions = { w: number | string; h: number | string }
@@ -63,7 +64,7 @@ export function compactSheets(
     bottom: m,
     used: 0,
   })
-  const boards = s.source ? [blank(s, true, s.source)] : []
+  const boards = stockCandidates(s).map((item) => blank(item, true, item.id))
   const units = rows
     .flatMap((p) => Array<NestRow>(p.q).fill(p))
     .sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h)
@@ -95,7 +96,7 @@ export function compactSheets(
       }
     return best
   }
-  let count = 0
+  const nextId = purchasedIds(boards)
   for (const p of units) {
     let board, place
     for (const b of boards) {
@@ -106,7 +107,7 @@ export function compactSheets(
       }
     }
     if (!board || !place) {
-      board = blank(purchase, false, 'Лист ' + ++count)
+      board = blank(purchase, false, nextId())
       place = position(board, p)
       if (!place) return null
       boards.push(board)

@@ -418,12 +418,16 @@ export default function App() {
         }
       : null
   const board = inspect
-    ? calc.boards.find((b) => b.stock) || stocked
+    ? calc.boards.find((b) => b.stock && b.id === source?.id) || stocked
     : calc.boards[Math.max(0, Math.min(page, calc.boards.length - 1))] || emptyBlank
+  const boardStock = board?.stock ? s.inventory.find((item) => item.id === board.id) : undefined
+  const cutStock = modal.startsWith('cut-stock:')
+    ? s.inventory.find((item) => item.id === modal.slice('cut-stock:'.length))
+    : undefined
   const view = board
       ? {
           ...s,
-          ...(board.stock && source && !s.completed ? { kind: source.kind, t: source.t } : {}),
+          ...(boardStock && !s.completed ? { kind: boardStock.kind, t: boardStock.t } : {}),
           boundary: board.contour,
           disc: board.disc,
           w: board.w,
@@ -453,7 +457,7 @@ export default function App() {
         type="number"
         min="0"
         step="any"
-        value={s[k]}
+        value={s.source ? view[k] : s[k]}
         onChange={(e) => edit(k, e.target.value)}
       />
     </label>
@@ -722,10 +726,10 @@ export default function App() {
                     onClick={() => M('source')}
                     title="Выбрать новую заготовку или остаток из ячейки"
                   >
-                    {s.source ? 'Со склада · ' + s.source : 'Новая заготовка / со склада'}
+                    {s.source ? 'Первый остаток · ' + s.source : 'Новая заготовка / со склада'}
                   </button>
-                  {source && !source.reserved && !long && (
-                    <button className="cutoutStart" onClick={() => M('cut-stock')}>
+                  {boardStock && !boardStock.reserved && !long && (
+                    <button className="cutoutStart" onClick={() => M('cut-stock:' + boardStock.id)}>
                       Вырезать из остатка
                     </button>
                   )}
@@ -742,8 +746,8 @@ export default function App() {
                     </select>
                   </label>
                   <p className="modeHint">
-                    {source
-                      ? [source.shape ?? 'Прямоугольник', source.slot && 'Ячейка ' + source.slot]
+                    {boardStock
+                      ? [boardStock.id, boardStock.slot && 'Ячейка ' + boardStock.slot]
                           .filter(Boolean)
                           .join(' · ')
                       : modeHint[s.kind]}
@@ -769,8 +773,8 @@ export default function App() {
                     </datalist>
                   </label>
                   <div className="dimensions">
-                    {number('w', source?.shape === 'Круг' && !long ? 'Диаметр, мм' : 'Длина, мм')}
-                    {!(source?.shape === 'Круг' && !long) &&
+                    {number('w', board?.disc && !long ? 'Диаметр, мм' : 'Длина, мм')}
+                    {!(board?.disc && !long) &&
                       number('h', s.kind === 'Кругляк' ? 'Диаметр, мм' : 'Ширина, мм')}
                     {s.kind !== 'Кругляк' && number('t', 'Толщина, мм')}
                   </div>
@@ -803,7 +807,7 @@ export default function App() {
                     Детали <small>{s.parts.length}</small>
                   </h2>
                   <button
-                    title="Создать детали вручную или импортировать таблицу"
+                    title="Создать детали или загрузить таблицу и плоский контур КОМПАС / DXF"
                     onClick={() => M('add')}
                   >
                     <Plus size={15} />
@@ -922,9 +926,8 @@ export default function App() {
                     : s.kind + ' ' + String(Math.max(1, page + 1)).padStart(2, '0')}
                   <small>
                     {board?.disc ? 'Ø ' + view.w + ' × ' + view.t : dims(view).join(' × ')} мм
-                    {board?.stock ? ' · ' + s.source : ''}
                     {inspect && board && !board.parts.length && s.parts.length
-                      ? ' · детали размещены на закупаемом материале'
+                      ? ' · на этом остатке деталей нет'
                       : ''}
                   </small>
                 </div>
@@ -1003,7 +1006,7 @@ export default function App() {
                 </span>
               </div>
               <div className="sheetbar">
-                {stocked && source && !calc.boards.some((b) => b.stock) && (
+                {stocked && source && !calc.boards.some((b) => b.stock && b.id === source.id) && (
                   <button aria-pressed={!!inspect} onClick={() => P(-1)}>
                     Остаток {source.id} · без деталей
                   </button>
@@ -1061,13 +1064,13 @@ export default function App() {
               }}
             />
           ) : modal === 'finish' && !s.completed ? (
-            <Receipt
-              key={JSON.stringify([s.name, s.parts, s.k, s.m, s.source, s.w, s.h, s.positions])}
-              s={s}
-              boards={calc.boards}
-              close={() => M('')}
-              commit={complete}
-            />
+            calc.boards.length ? (
+              <Receipt s={s} boards={calc.boards} close={() => M('')} commit={complete} />
+            ) : (
+              <p role="status">
+                {busy ? 'Обновляем раскрой…' : calc.error || 'Нет деталей для приёмки.'}
+              </p>
+            )
           ) : modal === 'history' ? (
             <>
               <h2>{s.name}</h2>
@@ -1095,11 +1098,13 @@ export default function App() {
             </ConfirmRemoval>
           ) : modal === 'new' ? (
             <NewOrderForm session={s} create={createOrder} />
-          ) : modal === 'rack' || modal === 'source' || modal === 'cut-stock' ? (
+          ) : modal.startsWith('cut-stock:') && !cutStock ? (
+            <p role="alert">Этот остаток уже списан со склада.</p>
+          ) : modal === 'rack' || modal === 'source' || cutStock ? (
             <Source
               s={s}
               manage={modal !== 'source'}
-              initialItem={modal === 'cut-stock' ? source : undefined}
+              initialItem={cutStock}
               pick={pick}
               close={() => M('')}
               save={storeItem}

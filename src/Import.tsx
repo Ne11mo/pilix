@@ -2,6 +2,7 @@ import type { Part, CalculationInput } from './types'
 import { errorMessage } from './types'
 import { workbook } from './workbook'
 import { Vector } from './Vector'
+import { CadPart } from './CadPart'
 import React, { useState } from 'react'
 import { blank, bar } from './model'
 const fields = { name: 'Название', w: 'Длина / диаметр', h: 'Ширина', q: 'Количество' }
@@ -121,23 +122,26 @@ export function Add({
   return (
     <>
       <h2>Добавить детали</h2>
-      <div className="seg">
-        {(bar(s) ? ['Вручную', 'Из файла'] : ['Вручную', 'Из файла', 'Векторный контур']).map(
-          (v) => (
-            <button
-              key={v}
-              aria-pressed={mode === v}
-              onClick={() => {
-                M(v)
-                E('')
-              }}
-            >
-              {v}
-            </button>
-          ),
-        )}
+      <div className="seg importModes">
+        {(bar(s)
+          ? ['Вручную', 'Из файла']
+          : ['Вручную', 'Из файла', 'КОМПАС / DXF', 'Векторный контур']
+        ).map((v) => (
+          <button
+            key={v}
+            aria-pressed={mode === v}
+            onClick={() => {
+              M(v)
+              E('')
+            }}
+          >
+            {v}
+          </button>
+        ))}
       </div>
-      {mode === 'Векторный контур' ? (
+      {mode === 'КОМПАС / DXF' ? (
+        <CadPart add={apply} close={close} />
+      ) : mode === 'Векторный контур' ? (
         <Vector
           apply={(shape) => {
             try {
@@ -296,14 +300,16 @@ export function Add({
         </>
       )}
       {err && <p role="alert">{err}</p>}
-      <footer>
-        <button onClick={close}>Отмена</button>
-        {mode !== 'Векторный контур' && (
-          <button className="primary" onClick={submit}>
-            Добавить в спецификацию
-          </button>
-        )}
-      </footer>
+      {mode !== 'КОМПАС / DXF' && (
+        <footer>
+          <button onClick={close}>Отмена</button>
+          {mode !== 'Векторный контур' && (
+            <button className="primary" onClick={submit}>
+              Добавить в спецификацию
+            </button>
+          )}
+        </footer>
+      )}
     </>
   )
 }

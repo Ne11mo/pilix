@@ -18,6 +18,7 @@ import {
   svgPath,
 } from './contours'
 import { readSVG } from './vectorImport'
+import { readDXFFile } from './dxfImport'
 import { Scissors } from 'lucide-react'
 
 const modes = ['Выбрать', 'Прямоугольник', 'Окружность', 'Эллипс', 'Многоугольник']
@@ -693,19 +694,24 @@ export function Vector({
       )}
       {!cutOnly && (
         <label>
-          Импорт контура SVG
+          Импорт контура SVG или DXF
           <input
             type="file"
-            accept=".svg,image/svg+xml"
+            accept=".svg,.dxf,image/svg+xml"
             onChange={async (e) => {
               try {
                 const f = e.target.files?.[0]
                 if (!f) return
-                const q = normalized(readSVG(await f.text()))
+                const paths = /\.svg$/i.test(f.name)
+                  ? readSVG(await f.text())
+                  : (await readDXFFile(f)).paths
+                const q = normalized(paths)
                 save(outline({ ...q, x: 0, y: 0 }))
                 if (!boardView) {
                   W(Math.ceil(q.w))
                   H(Math.ceil(q.h))
+                  Lens(1)
+                  Pan([0, 0])
                 }
                 Tool('Выбрать')
               } catch (ex) {
