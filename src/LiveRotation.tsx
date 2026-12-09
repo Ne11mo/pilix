@@ -13,6 +13,7 @@ type TurnProps = {
 }
 import React, { useId, useMemo, useRef, useState } from 'react'
 import { Drawing } from './Map'
+import { snapPiece, snapRadius, type SnapGuide } from './snapPiece'
 import { fits } from './geometry'
 import { outline, svgPath } from './contours'
 import { currentAngle, turnPiece } from './manualRotation'
@@ -30,6 +31,7 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
   const [text, setText] = useState(() => angleText(angle)),
     [showError, setShowError] = useState(false)
   const parsed = parseExactAngle(text)
+  const [guide, setGuide] = useState<SnapGuide | null>(null)
   const piece = useMemo(() => turnPiece(p, angle, ...offset), [p, angle, offset])
   const valid = useMemo(() => fits(s, piece, b.parts), [s, piece, b])
   const cx = p.x + p.w / 2 + offset[0],
@@ -76,11 +78,19 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
     const [x, y] = xy(e)
     if (d.mode === 'turn')
       setAngle(Math.round((Math.atan2(y - cy, x - cx) * 18000) / Math.PI) / 100)
-    else O([d.offset[0] + x - d.at[0], d.offset[1] + y - d.at[1]])
+    else {
+      const dx = d.offset[0] + x - d.at[0],
+        dy = d.offset[1] + y - d.at[1]
+      const raw = turnPiece(p, angle, dx, dy)
+      const snap = snapPiece(s, raw, b.parts, snapRadius(svg.current))
+      O([dx + (snap.piece.x - raw.x), dy + (snap.piece.y - raw.y)])
+      setGuide(snap.guide)
+    }
   }
   function up(e: Gesture) {
     e.stopPropagation()
     drag.current = null
+    setGuide(null)
   }
   const overlay = (
     <g className="rotationOverlay" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
@@ -128,7 +138,7 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
           labels={labels}
           numbers={nums}
           svgRef={svg}
-          ghost={{ ...piece, valid }}
+          ghost={{ ...piece, valid, guide }}
           interaction={overlay}
         />
       </div>

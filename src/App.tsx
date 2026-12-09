@@ -24,6 +24,8 @@ type Pointer = React.PointerEvent<Element>
 import { LiveRotation } from './LiveRotation'
 import { layoutKey } from './manualRotation'
 import { compactLeft } from './compactContours'
+import { BoardCanvas } from './BoardCanvas'
+import { snapPiece, snapRadius, type SnapGuide } from './snapPiece'
 import { InstanceRotation } from './InstanceRotation'
 import { PartsTable } from './PartsTable'
 import { ConfirmRemoval, NewOrderForm, OrderNameInput, Orders } from './Orders'
@@ -71,7 +73,6 @@ import {
   deleteRemnant,
   nextOrderName,
 } from './session'
-import { fits } from './geometry'
 import { Orbit } from './Orbit'
 import { Dashboard } from './Dashboard'
 import { Source } from './Source'
@@ -170,7 +171,8 @@ export default function App() {
   const [showCatalog, Catalog] = useState(!location.hash || location.hash === '#orders')
   const catalog = showCatalog || s.emptyCatalog
   const [deletion, setDeletion] = useState<Order | null>(null)
-  const { calc, busy } = useCalculation(s, !catalog)
+  const { calc: workspace, busy } = useCalculation(s, !catalog)
+  const calc = { ...workspace, boards: workspace.boards.filter((b) => b.parts.length) }
   const [printing, Print] = useState(false)
   useEffect(() => {
     const before = () => flushSync(() => Print(true)),
@@ -193,7 +195,9 @@ export default function App() {
     [tool, Tool] = useState('piece'),
     [angle, Angle] = useState(28),
     [tilt, Tilt] = useState(36),
-    [ghost, Ghost] = useState<(PlacedPart & { valid: boolean }) | null>(null),
+    [ghost, Ghost] = useState<(PlacedPart & { valid: boolean; guide: SnapGuide | null }) | null>(
+      null,
+    ),
     [notice, Notice] = useState('')
   const [liveUid, Live] = useState<string | null>(null)
   const pendingTurn = useRef<string | null>(null)
@@ -365,7 +369,7 @@ export default function App() {
   }
   useEffect(() => {
     fit()
-  }, [s.w, s.h, s.kind, s.source, three, page])
+  }, [s.w, s.h, s.kind, s.source, three, page, workspace.boards])
   useEffect(() => {
     function down(e: KeyboardEvent) {
       if (
@@ -405,6 +409,10 @@ export default function App() {
     used: 0,
   }
   const inspect = editor && !s.completed && stocked && (page === -1 || !calc.boards.length)
+  const canvasBoards =
+    stocked && !workspace.boards.some((b) => b.id === stocked.id)
+      ? [stocked, ...workspace.boards]
+      : workspace.boards
   const emptyBlank: Board | null =
     !catalog && editor && !busy && !s.completed && !s.parts.length && +s.w > 0 && +s.h > 0
       ? {
@@ -504,14 +512,15 @@ export default function App() {
   }
   function position(e: Pointer, d: PieceDrag) {
     const at = mapPoint(e)
-    return { ...d.p, x: Math.round(at.x - d.dx), y: long ? 0 : Math.round(at.y - d.dy) }
+    const piece = { ...d.p, x: Math.round(at.x - d.dx), y: long ? 0 : Math.round(at.y - d.dy) }
+    return snapPiece(view, piece, board!.parts, snapRadius(svg.current))
   }
   function motion(e: Pointer) {
     const d = drag.current
     if (!d || !board) return
     if (d.mode === 'piece') {
-      const candidate = position(e, d)
-      Ghost({ ...candidate, valid: fits(view, candidate, board.parts) })
+      const { piece, guide, valid } = position(e, d)
+      Ghost({ ...piece, guide, valid })
       return
     }
     const dx = e.clientX - d.x,
@@ -530,8 +539,8 @@ export default function App() {
       if (!long && !d.p.circle) Live(d.p.uid)
       return
     }
-    const p = position(e, d)
-    if (!fits(view, p, board.parts)) {
+    const { piece: p, valid } = position(e, d)
+    if (!valid) {
       Notice('Положение не сохранено. Проверьте границу заготовки и зазор на пропил.')
       return
     }
@@ -569,7 +578,7 @@ export default function App() {
     if (!board || piece.angle == null) return
     const angle = piece.angle
     const index = Number(piece.uid.split('/').at(-1))
-    const boards = calc.boards.map((b) =>
+    const boards = workspace.boards.map((b) =>
       b.id !== board.id
         ? b
         : {
@@ -905,6 +914,27 @@ export default function App() {
                         .catch(() => {})
                   }}
                 />
+                <button
+                  disabled={
+                    busy ||
+                    !s.parts.length ||
+                    (s.optimizedKey === layoutKey(s) &&
+                      !s.manualBase &&
+                      !Object.keys(s.positions || {}).length)
+                  }
+                  onClick={() => {
+                    S((prev) => ({
+                      ...prev,
+                      optimizedKey: layoutKey(prev),
+                      manualBase: null,
+                      positions: {},
+                    }))
+                    Live(null)
+                    P(0)
+                  }}
+                >
+                  Оптимизировать
+                </button>
                 <button disabled={!board?.parts.length || busy} onClick={() => M('export')}>
                   <Download size={16} />
                   Экспорт
@@ -928,7 +958,12 @@ export default function App() {
                     )}
                     <button
                       onClick={() => {
-                        S((prev) => ({ ...prev, manualBase: null, positions: {} }))
+                        S((prev) => ({
+                          ...prev,
+                          manualBase: null,
+                          positions: {},
+                          optimizedKey: layoutKey(prev),
+                        }))
                         Live(null)
                         Notice('Автоматическая раскладка восстановлена')
                       }}
@@ -979,6 +1014,25 @@ export default function App() {
                         labels={labels}
                         active={active}
                         select={A}
+                      />
+                    ) : canvasBoards.length > 1 ? (
+                      <BoardCanvas
+                        s={s}
+                        boards={canvasBoards}
+                        labels={labels}
+                        numbers={nums}
+                        canDrag={() => tool === 'piece' && !space.current}
+                        turn={turnFromList}
+                        notice={Notice}
+                        save={(boards, id) => {
+                          S((prev) => ({
+                            ...prev,
+                            positions: {},
+                            manualBase: { key: layoutKey(prev), boards },
+                          }))
+                          P(boards.filter((b) => b.parts.length).findIndex((b) => b.id === id))
+                          Notice('Положение сохранено')
+                        }}
                       />
                     ) : (
                       <Drawing

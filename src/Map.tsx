@@ -1,4 +1,5 @@
 import type { Board, CalculationInput, Paths, PlacedPart } from './types'
+import type { SnapGuide } from './snapPiece'
 interface DrawingProps {
   s: CalculationInput
   b: Board
@@ -9,7 +10,7 @@ interface DrawingProps {
   mini?: boolean
   svgRef?: React.Ref<SVGSVGElement>
   onPiece?: (e: React.PointerEvent<SVGGElement>, p: PlacedPart) => void
-  ghost?: (PlacedPart & { valid: boolean }) | null
+  ghost?: (PlacedPart & { valid: boolean; guide?: SnapGuide | null }) | null
   overlay?: React.ReactNode
   interaction?: React.ReactNode
   windowBox?: number[]
@@ -189,6 +190,20 @@ export function Drawing({
         </g>
       )}
       {interaction}
+      {ghost?.guide && (
+        <line
+          data-snap-guide=""
+          x1={ghost.guide.start[0]}
+          y1={ghost.guide.start[1]}
+          x2={ghost.guide.end[0]}
+          y2={ghost.guide.end[1]}
+          stroke="#cc2880"
+          strokeWidth="3"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+          pointerEvents="none"
+        />
+      )}
     </svg>
   )
 }

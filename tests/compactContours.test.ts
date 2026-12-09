@@ -5,8 +5,8 @@ import { compactLeft } from '../src/compactContours'
 import { box, combine, normalized } from '../src/contours'
 import { readDXF } from '../src/dxfImport'
 import { fits } from '../src/geometry'
-import { turnPiece } from '../src/manualRotation'
-import { calculate, sample } from '../src/model'
+import { turnPiece, layoutKey } from '../src/manualRotation'
+import { calculate, sample, editorLayout } from '../src/model'
 import type { Part } from '../src/types'
 import { roundedPlateDXF } from './dxfFixture'
 
@@ -26,6 +26,39 @@ const plate: Part = {
   ...normalized(readDXF(roundedPlateDXF()).paths),
   rotate: false,
 }
+
+test('one DXF gear stays in the usable corner before and after the requested optimization', () => {
+  for (const m of [0, 8]) {
+    const s = {
+      ...sample,
+      inventory: [],
+      w: 400,
+      h: 400,
+      m,
+      parts: [{ ...star, q: 1, instanceAngles: {}, rotate: true }],
+    }
+    for (const optimizedKey of ['', layoutKey(s)]) {
+      const [piece] = editorLayout({ ...s, optimizedKey })[0].parts
+      assert.deepEqual([piece.x, piece.y], [m, m])
+    }
+  }
+})
+
+test('initial layout fills all sixteen 100 mm slots on a 400 mm sheet', () => {
+  const s = {
+    ...sample,
+    w: 400,
+    h: 400,
+    k: 0,
+    m: 0,
+    inventory: [],
+    parts: [{ ...star, instanceAngles: {}, q: 16, rotate: true }],
+  }
+  const boards = editorLayout(s)
+  assert.equal(boards.length, 1)
+  assert.equal(boards[0].parts.length, 16)
+  assert.ok(boards[0].parts.every((p) => fits(s, p, boards[0].parts)))
+})
 
 test('slides a manually spaced row left until the actual teeth touch or reach kerf', () => {
   for (const k of [0, 3]) {

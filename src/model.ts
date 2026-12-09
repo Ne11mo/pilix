@@ -12,6 +12,7 @@ import { refine, applyPositions } from './geometry'
 import { barNest } from './barNest'
 import { compactSheets, clusterExtent } from './sheetNest'
 export const sample: Order = {
+  optimizedKey: '',
   name: 'Комплект полок',
   material: 'ЛДСП · Дуб',
   kind: 'Лист',
@@ -71,7 +72,19 @@ function restoresPositions(s: CalculationInput, boards: Board[]) {
     )
   )
 }
-export function calculate(s: CalculationInput, baseline = false): Board[] {
+// The editor starts with one ordinary packing pass. An explicit optimization
+// applies only to the specification and stock for which it was requested.
+export function editorLayout(s: CalculationInput): Board[] {
+  if (s.completed) return s.completed.boards
+  const key = layoutKey(s)
+  if (s.manualBase?.key === key || s.optimizedKey === key) return calculate(s)
+  const initial = calculate(s, 'initial')
+  return initial.map((b) =>
+    applyPositions({ ...s, w: b.w, h: b.h, boundary: b.contour, disc: b.disc }, b),
+  )
+}
+
+export function calculate(s: CalculationInput, baseline: boolean | 'initial' = false): Board[] {
   if (!baseline && s.manualBase?.key === layoutKey(s))
     return s.manualBase.boards.map((b) =>
       applyPositions({ ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour }, { ...b }),
@@ -132,7 +145,7 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
     ) ||
       rack.slice(leadingDiscs.length).some((b) => b.contour || b.shape === 'Круг'))
   if (shaped) {
-    if (baseline) return contourNest(s, false)
+    if (baseline) return contourNest({ ...s, fillGaps: baseline === 'initial' }, false)
     let best: Board[] | null = null,
       bestRank: { purchase: number; count: number; shape: number } | null = null
     const seenTriangles = new Set<string>()
@@ -143,14 +156,15 @@ export function calculate(s: CalculationInput, baseline = false): Board[] {
       seenTriangles.add(key)
       return false
     })
-    const trials: (NestOptions & { order: number })[] =
+    const trials: (NestOptions & { order: number; economic?: boolean })[] =
       s.parts.length === 1 ? [{ order: 2 }] : [{ order: 1 }, { order: 2 }, { order: 0 }]
     if (hasPairs) trials.unshift({ order: 2, pairTriangles: true })
     trials.push({ order: 2, nominalOnly: true }, { order: 2, fragmentAware: true })
     const rectanglesOnly = s.parts.every((p) => p.shape === 'Прямоугольник')
     if (rectanglesOnly) trials.push({ order: 2, clustered: true })
-    for (const { order, ...options } of trials) {
-      const trial = attemptLayout(() => contourNest({ ...s, ...options }, true, order))
+    trials.push({ order: 0, economic: false, fillGaps: true })
+    for (const { order, economic = true, ...options } of trials) {
+      const trial = attemptLayout(() => contourNest({ ...s, ...options }, economic, order))
       if (!trial) continue
       const purchase = trial.reduce((n, b) => n + (b.stock ? 0 : b.w * b.h), 0)
       const split = trial.reduce((n, b) => n + fragmentation(remnants(s, b), minSize(s)).penalty, 0)

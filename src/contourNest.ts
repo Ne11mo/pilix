@@ -23,6 +23,7 @@ import {
 } from './contours'
 
 export interface NestOptions {
+  fillGaps?: boolean
   pairTriangles?: boolean
   nominalOnly?: boolean
   fragmentAware?: boolean
@@ -118,6 +119,20 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
     if (b.disc) add((b.w - w) / 2, (b.h - h) / 2, 1)
     const r = bounds(medium)
     around(r, 1)
+    // At every possible row start, try the gaps between occupied bounding
+    // boxes. Vertex samples and a coarse grid can miss an exact-width slot.
+    const rowStarts = new Set([r.y, ...b.parts.map((q) => q.y + q.h + kerf)])
+    const byX = b.parts.slice().sort((a, b) => a.x - b.x)
+    for (const y of rowStarts) {
+      if (y + h > r.y + r.h + 1e-8) continue
+      let x = r.x
+      for (const q of byX) {
+        if (q.y >= y + h + kerf - 1e-8 || q.y + q.h + kerf <= y + 1e-8) continue
+        if (x + w + kerf <= q.x + 1e-8) add(x, y, 1)
+        x = Math.max(x, q.x + q.w + kerf)
+      }
+      add(x, y, 1)
+    }
     for (const ring of vacant) {
       around(bounds([ring]), 1)
       const stride = Math.max(1, Math.floor(ring.length / 64))
@@ -219,6 +234,18 @@ function search<T extends NestShape>(s: NestSettings, b: NestBoard, p: T, econom
     let bestPosition = null,
       bestCost = Infinity,
       tested = 0
+    // On a rectangular blank a lone piece can keep both reference edges,
+    // regardless of the small disconnected scraps between its teeth.
+    if (
+      !b.disc &&
+      !b.contour &&
+      !b.parts.length &&
+      s.parts.length === 1 &&
+      +s.parts[0].q === 1 &&
+      valid({ x: margin, y: margin })
+    ) {
+      return { ...p, x: margin, y: margin, w, h, turned, rotate: turned }
+    }
     for (const c of candidates)
       if (valid(c)) {
         const result = { ...p, x: c.x, y: c.y, w, h, turned, rotate: turned }
@@ -377,7 +404,8 @@ export function contourNest(s: NestSettings, economic: boolean, order = 0): Boar
     }
     let done = false
     for (const b of boards) {
-      const q = search(s, b, p, economic)
+      const q =
+        search(s, b, p, economic) ?? (s.fillGaps && b.parts.length ? search(s, b, p, true) : null)
       if (q) {
         b.parts.push(q)
         done = true

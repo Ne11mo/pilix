@@ -9,6 +9,7 @@ interface LegacySession {
   snapshot?: { used: string[] }
 }
 import { sample, blank } from './model'
+import { layoutKey } from './manualRotation'
 import { syncStock } from './stockModes'
 export const storageKey = 'pilix-orders-v2'
 const stockDemo: Stock[] = [
@@ -22,8 +23,15 @@ export function readSession(json: string): ShopState {
     ? data
     : { ...sample, ...data, parts: [], emptyCatalog: true }
   const items = new Map(current.inventory.map((item) => [item.id, item]))
-  const sync = <T extends Order>(order: T) =>
-    syncStock(order, order.source ? items.get(order.source) : undefined)
+  const sync = <T extends Order>(order: T) => {
+    const synced = syncStock(order, order.source ? items.get(order.source) : undefined)
+    if (synced.optimizedKey !== undefined) return synced
+    // Drag coordinates from earlier versions refer to the optimized map.
+    const optimizedKey = Object.keys(synced.positions || {}).length
+      ? layoutKey({ ...synced, inventory: current.inventory })
+      : ''
+    return { ...synced, optimizedKey }
+  }
   return { ...sync(current), projects: current.projects.map(sync) }
 }
 export function load(): ShopState {

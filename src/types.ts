@@ -76,6 +76,7 @@ export interface CalculationInput {
   source?: string | null
   positions?: Record<string, { signature: string; coords: Record<string, Pick<Rect, 'x' | 'y'>> }>
   manualBase?: { key: string; boards: Board[] } | null
+  optimizedKey?: string
   completed?: { boards: Board[]; at: string; returns: string[] }
   minRemnant?: number
   returnPercent?: number
