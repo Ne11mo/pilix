@@ -104,6 +104,7 @@ function Modal({ children, close }: { children: React.ReactNode; close: () => vo
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
+    ref.current?.querySelector<HTMLButtonElement>('[data-confirm-removal]')?.focus()
   }, [])
   return (
     <dialog ref={ref} onCancel={close}>

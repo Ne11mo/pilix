@@ -33,10 +33,10 @@ export function ConfirmRemoval({
       {children}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button type="button" autoFocus onClick={cancel}>
+        <button type="button" onClick={cancel}>
           Отмена
         </button>
-        <button type="submit" disabled={busy}>
+        <button type="submit" autoFocus data-confirm-removal disabled={busy} title="Подтвердить удаление (Enter)">
           Удалить
         </button>
       </footer>
