@@ -60,6 +60,8 @@ export function movedBoards(boards: Board[], source: Board, target: Board, piece
 }
 
 type Props = {
+  active?: string | null
+  select?: (id: string | null) => void
   returnsByBoard?: ReturnContours
   s: CalculationInput
   boards: Board[]
@@ -72,6 +74,8 @@ type Props = {
 }
 type Gesture = React.PointerEvent<SVGElement>
 export function BoardCanvas({
+  active,
+  select,
   s,
   boards,
   returnsByBoard,
@@ -169,6 +173,8 @@ export function BoardCanvas({
           <svg width={board.w} height={board.h}>
             <Drawing
               s={s}
+              active={active}
+              select={select}
               returns={returnsByBoard?.[board.id]}
               b={
                 preview && drag.current?.source.id === board.id

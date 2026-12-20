@@ -1,3 +1,4 @@
+import { Calculator, ChevronDown } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Calculation, CalculationInput } from './types'
 
@@ -35,7 +36,11 @@ export function Economy({
   if (!q)
     return (
       <details className="economy">
-        <summary>Расчёт текущего заказа</summary>
+        <summary>
+          <Calculator size={16} />
+          Расчёт заказа
+          <ChevronDown size={16} />
+        </summary>
         <p>Ожидание расчёта карты…</p>
       </details>
     )
@@ -60,7 +65,11 @@ export function Economy({
   if ((s.price ?? 0) > 0) rows.push(['Материальные затраты', show(q.cost) + ' ₽'])
   return (
     <details className="economy">
-      <summary>Расчёт текущего заказа</summary>
+      <summary>
+        <Calculator size={16} />
+        Расчёт заказа
+        <ChevronDown size={16} />
+      </summary>
       <table>
         <tbody>
           {rows.map(([k, v]) => (

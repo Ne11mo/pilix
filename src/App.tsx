@@ -1,4 +1,5 @@
 import type {
+  AcceptedPiece,
   Board,
   Order,
   ShopState,
@@ -46,7 +47,12 @@ import {
   Sun,
   Moon,
   Settings2,
-  Trash2,
+  ClipboardList,
+  FolderOpen,
+  Warehouse,
+  ChevronRight,
+  LayoutGrid,
+  List,
   PanelLeft,
   Download,
   Hand,
@@ -58,8 +64,8 @@ import {
   X,
   ChevronDown,
 } from 'lucide-react'
-import { sample, bar, dims } from './model'
-import { Drawing, colors } from './Map'
+import { bar, dims } from './model'
+import { Drawing } from './Map'
 import { Add } from './Import'
 import { presets, modeHint, chooseBlank, selectStock } from './stockModes'
 import {
@@ -75,6 +81,8 @@ import {
 } from './session'
 import { Orbit } from './Orbit'
 import { Dashboard } from './Dashboard'
+import { BoardGallery, BoardRail, ReturnReview } from './Boards'
+import { allSheets, BoardChooser, partCount, percent, pieces, pos, scraps } from './Workshop'
 import { Source } from './Source'
 function Icon({
   icon: I,
@@ -100,14 +108,22 @@ function Icon({
     </button>
   )
 }
-function Modal({ children, close }: { children: React.ReactNode; close: () => void }) {
+function Modal({
+  children,
+  close,
+  className,
+}: {
+  children: React.ReactNode
+  close: () => void
+  className?: string
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
     ref.current?.querySelector<HTMLButtonElement>('[data-confirm-removal]')?.focus()
   }, [])
   return (
-    <dialog ref={ref} onCancel={close}>
+    <dialog className={className} ref={ref} onCancel={close}>
       <Icon icon={X} title="Закрыть" onClick={close} />
       {children}
     </dialog>
@@ -165,14 +181,22 @@ export default function App() {
     [modal, M] = useState(() => (location.hash === '#archive-map' ? 'history' : '')),
     [dark, D] = useState(() => localStorage.getItem('pilix-dark') === '1'),
     [hide, H] = useState(() => innerWidth < 820),
-    [wide, W] = useState(400),
+    [wide, W] = useState(244),
     [zoom, Z] = useState(1),
     [pan, Y] = useState<Point>([0, 0]),
     [saved, Q] = useState(true)
+  const [focused, focus] = useState<string | null>(null)
+  const [allMode, setAllMode] = useState(location.hash === '#editor-all')
   const [showCatalog, Catalog] = useState(!location.hash || location.hash === '#orders')
   const catalog = showCatalog || s.emptyCatalog
   const [deletion, setDeletion] = useState<Order | null>(null)
   const { calc: workspace, busy } = useCalculation(s, !catalog)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width:819px)')
+    const sync = () => H(mq.matches)
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
   const calc = {
     ...workspace,
     boards: React.useMemo(() => workspace.boards.filter((b) => b.parts.length), [workspace.boards]),
@@ -195,7 +219,7 @@ export default function App() {
     M('')
     if (document.fullscreenElement) document.exitFullscreen()
   }
-  const [editor, Editor] = useState(location.hash === '#editor'),
+  const [editor, Editor] = useState(location.hash === '#editor' || location.hash === '#editor-all'),
     [tool, Tool] = useState('piece'),
     [angle, Angle] = useState(28),
     [tilt, Tilt] = useState(36),
@@ -203,6 +227,11 @@ export default function App() {
       null,
     ),
     [notice, Notice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => Notice(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const [liveUid, Live] = useState<string | null>(null)
   const pendingTurn = useRef<string | null>(null)
   useEffect(() => {
@@ -216,7 +245,9 @@ export default function App() {
     serial = useRef(localStorage.getItem(key))
   function navigate(open: boolean) {
     Catalog(false)
-    location.hash = open ? 'editor' : 'order'
+    if (location.hash !== (open ? '#editor' : '#order'))
+      history.pushState(null, '', open ? '#editor' : '#order')
+    setAllMode(false)
     Editor(open)
     Notice('')
     if (!open && document.fullscreenElement) document.exitFullscreen()
@@ -224,7 +255,8 @@ export default function App() {
   useEffect(() => {
     const route = () => {
       Catalog(!location.hash || location.hash === '#orders')
-      Editor(location.hash === '#editor')
+      Editor(location.hash === '#editor' || location.hash === '#editor-all')
+      setAllMode(location.hash === '#editor-all')
       if (location.hash === '#archive-map') M('history')
       else if (location.hash !== '#editor') M('')
     }
@@ -301,9 +333,9 @@ export default function App() {
     if (navigator.locks) await navigator.locks.request(key, apply)
     else apply()
   }
-  async function complete(returns: Stock[]) {
+  async function complete(returns: Stock[], accepted: AcceptedPiece[]) {
     await commitSession(
-      (current) => finishOrder(current, calc.boards, returns),
+      (current) => finishOrder(current, calc.boards, returns, accepted),
       'Заказ изменился. Закройте приёмку и проверьте актуальную карту.',
     )
     M('')
@@ -312,6 +344,7 @@ export default function App() {
   async function createOrder(name: string) {
     await commitSession((current) => fresh(current, name))
     P(0)
+    focus(null)
     M('source')
     navigate(true)
   }
@@ -559,7 +592,27 @@ export default function App() {
     edit('positions', { ...s.positions, [board.id]: { signature: board.signature, coords } })
     Notice('Положение сохранено')
   }
+  function showBoards(all: boolean) {
+    setAllMode(all)
+    Live(null)
+    if (editor) history.replaceState(null, '', all ? '#editor-all' : '#editor')
+    fit()
+  }
+  function selectBoard(i: number) {
+    showBoards(false)
+    P(i)
+    focus(null)
+  }
+  const focusPart = React.useCallback(
+    (id: string) => {
+      const i = calc.boards.findIndex((b) => b.parts.some((p) => p.id === id))
+      if (i >= 0 && (!board?.parts.some((p) => p.id === id) || allMode)) selectBoard(i)
+      focus(id)
+    },
+    [calc.boards, board, allMode],
+  )
   function turnFromList(uid: string) {
+    showBoards(false)
     const i = calc.boards.findIndex((b) => b.parts.some((p) => p.uid === uid))
     if (i < 0) return
     pendingTurn.current = page !== i || three || tool !== 'piece' ? uid : null
@@ -613,6 +666,12 @@ export default function App() {
   const instanceRow = modal.startsWith('instance:')
     ? s.parts.find((p) => p.id === modal.slice(9).split('/')[0])
     : undefined
+  const selectedPart =
+    active ?? (board?.parts.some((p) => p.id === focused) ? focused : board?.parts[0]?.id)
+  const index = board ? calc.boards.indexOf(board) : -1
+  const multiple = canvasBoards.length > 1
+  const allVisible = allMode && multiple && !three
+  const regionCount = board ? (calc.returnsByBoard?.[board.id]?.length ?? 0) : 0
   const tools = (
     <>
       <Icon
@@ -664,16 +723,21 @@ export default function App() {
           }}
           create={() => M('new')}
           stock={() => M('rack')}
-          open={(i) => {
+          dark={dark}
+          toggle={() => D(!dark)}
+          open={(order, target) => {
+            const i = s.projects.indexOf(order)
             const selected = i >= 0 ? changeProject(s, i) : s
             if (i >= 0) S(selected)
-            P(selected.source && !selected.completed ? -1 : 0)
+            P(selected.source && !selected.completed && target === 'map' ? -1 : 0)
             H(innerWidth < 820)
-            navigate(!selected.completed)
-            if (selected.completed) {
-              location.hash = 'archive-map'
-              M('history')
-            }
+            focus(null)
+            A(null)
+            Live(null)
+            T(false)
+            Tool('piece')
+            navigate(target === 'map' && !selected.completed)
+            if (target === 'review') M('review')
           }}
         />
       ) : !editor || s.completed ? (
@@ -686,7 +750,6 @@ export default function App() {
           finish={() => M('finish')}
           open={() => {
             if (s.completed) {
-              P(0)
               M('history')
             } else {
               navigate(true)
@@ -696,10 +759,10 @@ export default function App() {
           stock={() => M('rack')}
           dark={dark}
           toggle={() => D(!dark)}
-          change={(i) => {
-            S(changeProject(s, i))
-            P(0)
-          }}
+          page={page}
+          choose={P}
+          review={() => M('review')}
+          enlarge={() => M('history')}
         />
       ) : (
         <div className="workspace" style={{ '--inspector': wide + 'px' } as React.CSSProperties}>
@@ -722,162 +785,200 @@ export default function App() {
               rename={(name) => edit('name', name)}
               notify={Notice}
             />
-            <button
-              className="material"
-              onClick={() => {
-                H(false)
-                document.querySelector<HTMLInputElement>('#material')?.focus()
-              }}
-            >
-              {s.material} · {dims(s)[2]} мм
-            </button>
-            <div
-              className="kpis"
-              title="(Детали + полезная площадь возврата) / вся площадь материала. Подробности в экономике раскроя."
-            >
+            <div className="spacer" />
+            <div className="kpis" title="Использование площади материала во всём заказе">
               {busy
                 ? 'Расчёт остатков…'
-                : calc.actual && (
+                : calc.actual &&
+                  !!calc.actual.total && (
                     <>
-                      <b>{(calc.actual.eff * 100).toFixed(1)}%</b> с возвратом ·{' '}
-                      <b>{calc.boards.length}</b> заг.
+                      <span>
+                        На детали <b>{percent(calc.actual.used / calc.actual.total)}</b>
+                      </span>
+                      <span>
+                        С учётом возврата <b>{percent(calc.actual.eff)}</b>
+                      </span>
                     </>
                   )}
             </div>
+            <button
+              className="plain summaryLink"
+              aria-label="Сводка заказа"
+              onClick={() => navigate(false)}
+            >
+              <ClipboardList size={17} />
+              <span>Сводка заказа</span>
+            </button>
+            <i className="divider" />
             <Icon icon={dark ? Sun : Moon} title="Сменить тему" onClick={() => D(!dark)} />
           </header>
           <div className="body">
             {!hide && (
-              <aside>
-                <div className="sectionTitle">
-                  <h2>Заготовка</h2>
-                  <Icon icon={PanelLeft} title="Скрыть инспектор" onClick={() => H(true)} />
-                </div>
-                <div className="stock">
-                  <button
-                    className="sourceButton"
-                    onClick={() => M('source')}
-                    title="Выбрать новую заготовку или остаток из ячейки"
-                  >
-                    {s.source ? 'Первый остаток · ' + s.source : 'Новая заготовка / со склада'}
-                  </button>
-                  {boardStock && !boardStock.reserved && !long && (
-                    <button className="cutoutStart" onClick={() => M('cut-stock:' + boardStock.id)}>
-                      Вырезать из остатка
-                    </button>
-                  )}
-                  <label>
-                    Тип заготовки
-                    <select
-                      disabled={!!source}
-                      value={s.kind}
-                      onChange={(e) => stock(e.target.value as Kind)}
-                    >
-                      {Object.keys(presets).map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="modeHint">
-                    {boardStock
-                      ? [boardStock.id, boardStock.slot && 'Ячейка ' + boardStock.slot]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : modeHint[s.kind]}
-                  </p>
-                  <label>
-                    Материал
-                    <input
-                      list="materials"
-                      id="material"
-                      readOnly={!!s.source}
-                      title={
-                        s.source
-                          ? 'Материал выбранного остатка. Изменения доступны на складе.'
-                          : 'Введите материал или выберите из списка'
-                      }
-                      value={s.material}
-                      onChange={(e) => edit('material', e.target.value)}
-                    />
-                    <datalist id="materials">
-                      {['ЛДСП · Дуб', 'Фанера', 'Сосна', 'Сталь'].map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </datalist>
-                  </label>
-                  <div className="dimensions">
-                    {number('w', board?.disc && !long ? 'Диаметр, мм' : 'Длина, мм')}
-                    {!(board?.disc && !long) &&
-                      number('h', s.kind === 'Кругляк' ? 'Диаметр, мм' : 'Ширина, мм')}
-                    {s.kind !== 'Кругляк' && number('t', 'Толщина, мм')}
-                  </div>
-                  {!s.source && s.kind === 'Лист' && (
-                    <div className="presets">
-                      {[
-                        [2800, 2070],
-                        [2440, 1220],
-                      ].map(([w, h]) => (
-                        <button key={w} onClick={() => stock('Лист', [w, h, s.t])}>
-                          {w} × {h}
-                        </button>
-                      ))}
+              <>
+                <div className="hideAside" onClick={() => H(true)} />
+                <aside>
+                  <div className="inspectorBody">
+                    <div className="sectionTitle">
+                      <h2>Заготовка</h2>
+                      <Icon icon={PanelLeft} title="Скрыть инспектор" onClick={() => H(true)} />
                     </div>
-                  )}
-                </div>
-                <Economy s={s} calc={calc} edit={edit} />
-                <details className="saw">
-                  <summary>
-                    <Settings2 size={16} />
-                    Параметры реза <ChevronDown size={15} />
-                  </summary>
-                  <div className="dimensions">
-                    {number('k', 'Пропил, мм')}
-                    {number('m', long ? 'Отступ с торцов, мм' : 'Обрезка края, мм')}
+                    <div className="stock">
+                      <button
+                        className="sourceButton"
+                        onClick={() => M('source')}
+                        title="Выбрать новую заготовку или остаток из ячейки"
+                      >
+                        <span>
+                          <strong>{s.material || 'Выберите материал'}</strong>
+                          <small>
+                            {source ? 'Остаток ' + source.id : s.kind} ·{' '}
+                            {s.kind === 'Кругляк' ? 'Ø ' + view.h : view.t} мм
+                          </small>
+                        </span>
+                        <ChevronDown size={16} />
+                      </button>
+                      {boardStock && !boardStock.reserved && !long && (
+                        <button
+                          className="cutoutStart"
+                          onClick={() => M('cut-stock:' + boardStock.id)}
+                        >
+                          Вырезать из остатка
+                        </button>
+                      )}
+                      <details
+                        className="blankSettings"
+                        key={s.source || s.name}
+                        open={!!source || !s.parts.length}
+                      >
+                        <summary title="Изменить тип, материал и размеры">
+                          <span>Формат, мм</span>
+                          <strong>{board?.disc ? 'Ø ' + view.w : view.w + ' × ' + view.h}</strong>
+                          <ChevronDown size={14} />
+                        </summary>
+                        <label>
+                          Тип заготовки
+                          <select
+                            disabled={!!source}
+                            value={s.kind}
+                            onChange={(e) => stock(e.target.value as Kind)}
+                          >
+                            {Object.keys(presets).map((v) => (
+                              <option key={v}>{v}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <p className="modeHint">
+                          {boardStock
+                            ? [boardStock.id, boardStock.slot && 'Ячейка ' + boardStock.slot]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : modeHint[s.kind]}
+                        </p>
+                        <label>
+                          Материал
+                          <input
+                            list="materials"
+                            id="material"
+                            readOnly={!!s.source}
+                            title={
+                              s.source
+                                ? 'Материал выбранного остатка. Изменения доступны на складе.'
+                                : 'Введите материал или выберите из списка'
+                            }
+                            value={s.material}
+                            onChange={(e) => edit('material', e.target.value)}
+                          />
+                          <datalist id="materials">
+                            {['ЛДСП · Дуб', 'Фанера', 'Сосна', 'Сталь'].map((v) => (
+                              <option key={v}>{v}</option>
+                            ))}
+                          </datalist>
+                        </label>
+                        <div className="dimensions">
+                          {number('w', board?.disc && !long ? 'Диаметр, мм' : 'Длина, мм')}
+                          {!(board?.disc && !long) &&
+                            number('h', s.kind === 'Кругляк' ? 'Диаметр, мм' : 'Ширина, мм')}
+                          {s.kind !== 'Кругляк' && number('t', 'Толщина, мм')}
+                        </div>
+                        {!s.source && s.kind === 'Лист' && (
+                          <div className="presets">
+                            {[
+                              [2800, 2070],
+                              [2440, 1220],
+                            ].map(([w, h]) => (
+                              <button key={w} onClick={() => stock('Лист', [w, h, s.t])}>
+                                {w} × {h}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </details>
+                    </div>
+                    <Economy s={s} calc={calc} edit={edit} />
+                    <details className="saw">
+                      <summary>
+                        <Settings2 size={16} />
+                        Параметры реза <ChevronDown size={15} />
+                      </summary>
+                      <div className="dimensions">
+                        {number('k', 'Пропил, мм')}
+                        {number('m', long ? 'Отступ с торцов, мм' : 'Обрезка края, мм')}
+                      </div>
+                    </details>
+                    <div className="cutInfo">
+                      <span>Пропил {s.k} мм</span>
+                      <span>Отступ {s.m} мм</span>
+                    </div>
+                    <div className="sectionTitle">
+                      <h2>
+                        Детали <small>{partCount(s)} шт.</small>
+                      </h2>
+                      <button
+                        title="Создать детали или загрузить таблицу и плоский контур DXF / CDW"
+                        onClick={() => M('add')}
+                      >
+                        <Plus size={15} />
+                        Добавить
+                      </button>
+                    </div>
+                    <PartsTable
+                      parts={s.parts}
+                      active={selectedPart ?? null}
+                      focusPart={focusPart}
+                      long={long}
+                      A={A}
+                      part={part}
+                      remove={remove}
+                      M={M}
+                    />
                   </div>
-                </details>
-                <div className="sectionTitle">
-                  <h2>
-                    Детали <small>{s.parts.length}</small>
-                  </h2>
-                  <button
-                    title="Создать детали или загрузить таблицу и плоский контур DXF / CDW"
-                    onClick={() => M('add')}
-                  >
-                    <Plus size={15} />
-                    Добавить
-                  </button>
-                </div>
-                <PartsTable
-                  parts={s.parts}
-                  active={active}
-                  long={long}
-                  A={A}
-                  part={part}
-                  remove={remove}
-                  M={M}
-                />
-                <button className="legacy" onClick={orders}>
-                  Все заказы и архив
-                </button>
-                <button className="legacy" onClick={() => M('rack')}>
-                  Склад остатков
-                </button>
-                <div
-                  className="resize"
-                  role="separator"
-                  aria-label="Ширина инспектора"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key.startsWith('Arrow'))
-                      W(Math.max(350, Math.min(560, wide + (e.key === 'ArrowLeft' ? -10 : 10))))
-                  }}
-                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-                  onPointerMove={(e) => {
-                    if (e.currentTarget.hasPointerCapture(e.pointerId))
-                      W(Math.max(350, Math.min(560, e.clientX)))
-                  }}
-                />
-              </aside>
+                  <div className="inspectorFoot">
+                    <button className="plain" aria-label="Все заказы и архив" onClick={orders}>
+                      <FolderOpen size={16} />
+                      Заказы и архив
+                    </button>
+                    <button className="plain" aria-label="Склад остатков" onClick={() => M('rack')}>
+                      <Warehouse size={16} />
+                      Склад остатков <small>{s.inventory.length}</small>
+                    </button>
+                  </div>
+                  <div
+                    className="resize"
+                    role="separator"
+                    aria-label="Ширина инспектора"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key.startsWith('Arrow'))
+                        W(Math.max(232, Math.min(560, wide + (e.key === 'ArrowLeft' ? -10 : 10))))
+                    }}
+                    onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                    onPointerMove={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId))
+                        W(Math.max(232, Math.min(560, e.clientX)))
+                    }}
+                  />
+                </aside>
+              </>
             )}
             <main>
               <nav>
@@ -926,6 +1027,7 @@ export default function App() {
                   }}
                 />
                 <button
+                  className="primary"
                   disabled={
                     busy ||
                     !s.parts.length ||
@@ -946,9 +1048,14 @@ export default function App() {
                 >
                   Оптимизировать
                 </button>
-                <button disabled={!board?.parts.length || busy} onClick={() => M('export')}>
+                <button
+                  className="exportBtn"
+                  aria-label="Экспорт"
+                  disabled={!board?.parts.length || busy}
+                  onClick={() => M('export')}
+                >
                   <Download size={16} />
-                  Экспорт
+                  <span>Экспорт</span>
                 </button>
               </nav>
               <div
@@ -984,15 +1091,34 @@ export default function App() {
                   </div>
                 )}
                 <div className="caption">
-                  {board?.stock
-                    ? 'Остаток ' + board.id
-                    : s.kind + ' ' + String(Math.max(1, page + 1)).padStart(2, '0')}
+                  {index >= 0 ? (
+                    <BoardChooser
+                      kind={s.kind}
+                      boards={calc.boards}
+                      index={index}
+                      choose={selectBoard}
+                      gallery={() => M('gallery')}
+                      extra={allVisible ? allSheets(s.kind) : undefined}
+                    />
+                  ) : (
+                    <strong>{board?.stock ? 'Остаток ' + board.id : s.kind}</strong>
+                  )}
                   <small>
-                    {board?.disc ? 'Ø ' + view.w + ' × ' + view.t : dims(view).join(' × ')} мм
+                    {allVisible
+                      ? canvasBoards.length + ' шт.'
+                      : (board?.disc ? 'Ø ' + view.w + ' × ' + view.t : dims(view).join(' × ')) +
+                        ' мм'}
                     {inspect && board && !board.parts.length && s.parts.length
                       ? ' · на этом остатке деталей нет'
                       : ''}
                   </small>
+                  <div className="spacer" />
+                  {board && (
+                    <span>
+                      {pieces(allVisible ? partCount(s) : board.parts.length)} ·{' '}
+                      {scraps(allVisible ? (calc.actual?.count ?? 0) : regionCount)}
+                    </span>
+                  )}
                 </div>
                 {busy ? (
                   <div className="skeleton">Пересчёт раскроя…</div>
@@ -1023,13 +1149,15 @@ export default function App() {
                         angle={angle}
                         tilt={tilt}
                         labels={labels}
-                        active={active}
+                        active={selectedPart}
                         select={A}
                       />
-                    ) : canvasBoards.length > 1 ? (
+                    ) : allVisible ? (
                       <BoardCanvas
                         s={s}
                         boards={canvasBoards}
+                        active={selectedPart}
+                        select={A}
                         returnsByBoard={calc.returnsByBoard}
                         labels={labels}
                         numbers={nums}
@@ -1051,11 +1179,12 @@ export default function App() {
                         s={view}
                         b={board}
                         returns={calc.returnsByBoard?.[board.id]}
+                        onRegion={tool === 'piece' && !livePiece ? () => M('finish') : undefined}
                         ghost={ghost}
                         onPiece={startPiece}
                         labels={labels}
                         numbers={nums}
-                        active={active}
+                        active={selectedPart}
                         select={A}
                         svgRef={svg}
                       />
@@ -1080,69 +1209,155 @@ export default function App() {
                   <i />
                   Детали
                 </span>
-                <span title="Материал, автоматически выбранный для возврата на склад">
-                  <i />
-                  {three || livePiece || !board?.parts.length ? 'Свободный материал' : 'К возврату'}
-                </span>
-                <span>
-                  <i />
-                  Обрезка края и пропил
-                </span>
-                {!three && !livePiece && !!board?.parts.length && (
-                  <span className="smallOffcut">
-                    <i /> Мелкие остатки
+                {!three && (
+                  <span>
+                    <i className="selKey" />
+                    Выбрано
                   </span>
                 )}
+                <span>
+                  <i className="hatch" />
+                  {three || livePiece || !board?.parts.length ? 'Свободный материал' : 'На склад'}
+                </span>
+                <span className="wideKey">
+                  <i className="kerfKey" />
+                  Обрезка и пропил
+                </span>
+                {!three && !livePiece && !!board?.parts.length && (
+                  <span className="wideKey">
+                    <i className="wasteKey" />
+                    Мелкие остатки
+                  </span>
+                )}
+                <span className="units">Размеры в мм</span>
               </div>
-              <div className="returnStrip">
-                <div>
-                  <strong>Возврат на склад</strong>
-                  <small role="status">
-                    {busy
-                      ? 'Пересчёт по карте…'
-                      : calc.actual
-                        ? `Автоподбор · ${calc.actual.count} шт. по заказу`
-                        : 'Добавьте детали для расчёта'}
-                  </small>
+              {board && (
+                <div className="phoneParts">
+                  <div className="sectionTitle">
+                    <h2>
+                      Детали <small>{board.parts.length} шт.</small>
+                    </h2>
+                    <button className="plain link" onClick={() => H(false)}>
+                      <List size={15} />
+                      Все детали
+                    </button>
+                  </div>
+                  {s.parts.map((part, i) => {
+                    const q = board.parts.filter((p) => p.id === part.id).length
+                    return q ? (
+                      <button
+                        key={part.id}
+                        className={
+                          'plain phonePart' + (part.id === selectedPart ? ' selected' : '')
+                        }
+                        onClick={() => focus(part.id)}
+                      >
+                        <span className="seq">{pos(i)}</span>
+                        <span>
+                          {part.name}
+                          <small>
+                            {part.w}
+                            {long ? '' : ' × ' + part.h} мм
+                          </small>
+                        </span>
+                        <span>{q} шт.</span>
+                      </button>
+                    ) : null
+                  })}
                 </div>
-                <button
-                  disabled={busy || !calc.boards.length || !!s.completed}
-                  onClick={() => M('finish')}
-                >
-                  Проверить остатки
-                </button>
-              </div>
-              <div className="sheetbar">
+              )}
+              <div className="editorRail">
                 {stocked && source && !calc.boards.some((b) => b.stock && b.id === source.id) && (
-                  <button aria-pressed={!!inspect} onClick={() => P(-1)}>
+                  <button
+                    className="unused"
+                    aria-pressed={!!inspect}
+                    onClick={() => selectBoard(-1)}
+                  >
                     Остаток {source.id} · без деталей
                   </button>
                 )}
-                {calc.boards.map((b, i) => (
-                  <button key={b.id} aria-pressed={b.id === board?.id} onClick={() => P(i)}>
-                    <Drawing s={{ ...s, w: b.w, h: b.h }} b={b} mini />
-                    <span>
-                      {b.stock ? 'Остаток ' + b.id : s.kind + ' ' + (i + 1)}
-                      <small>Занято {((b.fill ?? 0) * 100).toFixed(1)}%</small>
-                    </span>
+                <BoardRail
+                  s={s}
+                  boards={calc.boards}
+                  index={allVisible ? -1 : index}
+                  choose={selectBoard}
+                  regions={calc.returnsByBoard}
+                  active={selectedPart}
+                  tone="editor"
+                />
+                {multiple && !three && (
+                  <button
+                    className="icon"
+                    aria-label={allSheets(s.kind)}
+                    title={allSheets(s.kind) + ' · перенос деталей между заготовками'}
+                    aria-pressed={allVisible}
+                    onClick={() => showBoards(!allMode)}
+                  >
+                    <LayoutGrid size={17} />
                   </button>
-                ))}
+                )}
+                <div className="spacer" />
+                <button
+                  className="returnStrip"
+                  disabled={busy || !calc.boards.length}
+                  aria-label="Проверить остатки"
+                  onClick={() => M('finish')}
+                >
+                  <span>
+                    <small role="status">
+                      {busy
+                        ? 'Пересчёт по карте…'
+                        : calc.actual
+                          ? 'На склад · ' + calc.actual.count + ' шт.'
+                          : 'Возврат на склад'}
+                    </small>
+                    Проверить остатки
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
               </div>
-              <div className="status">
-                {saved ? 'На этом устройстве' : 'Хранилище заполнено'}
-                <span role="status">
-                  {notice ||
-                    (three
-                      ? 'Потяните для вращения · рука для перемещения'
-                      : 'Нажмите деталь для поворота · перетащите для перемещения')}
-                </span>
-              </div>
+              {(!saved || notice) && (
+                <div className="status" role="status" onClick={() => Notice('')}>
+                  {saved ? notice : 'Хранилище заполнено'}
+                </div>
+              )}
             </main>
           </div>
         </div>
       )}
-      {modal && (s.parts || ['new', 'rack', 'delete-order'].includes(modal)) && (
-        <Modal close={() => M('')}>
+      {modal === 'gallery' && (
+        <BoardGallery
+          s={s}
+          boards={calc.boards}
+          index={index}
+          choose={selectBoard}
+          close={() => M('')}
+          regions={calc.returnsByBoard}
+        />
+      )}
+      {modal === 'review' && (
+        <ReturnReview
+          s={s}
+          calc={calc}
+          close={() => M('')}
+          choose={P}
+          action={() => M(s.completed ? 'order-stock' : 'finish')}
+        />
+      )}
+      {modal && modal !== 'review' && modal !== 'gallery' && (
+        <Modal
+          key={modal}
+          className={
+            modal === 'finish'
+              ? 'fullDialog finishDialog'
+              : modal === 'rack' || modal === 'order-stock'
+                ? 'fullDialog stockDialog'
+                : modal === 'history'
+                  ? 'historyDialog'
+                  : ''
+          }
+          close={() => M('')}
+        >
           {modal.startsWith('instance:') && instanceRow ? (
             <InstanceRotation
               onMap={turnFromList}
@@ -1175,6 +1390,7 @@ export default function App() {
               <Receipt
                 s={s}
                 boards={calc.boards}
+                initialIndex={Math.max(0, index)}
                 returnsByBoard={calc.returnsByBoard!}
                 close={() => M('')}
                 commit={complete}
@@ -1187,15 +1403,29 @@ export default function App() {
           ) : modal === 'history' ? (
             <>
               <h2>{s.name}</h2>
-              <p>Завершён · Принято остатков: {s.completed?.returns.length}</p>
-              <select aria-label="Карта" value={page} onChange={(e) => P(+e.target.value)}>
+              {s.completed && (
+                <p>Завершён · Принято остатков на склад — {s.completed.returns.length}</p>
+              )}
+              <select
+                aria-label="Карта"
+                value={Math.max(index, 0)}
+                onChange={(e) => P(+e.target.value)}
+              >
                 {calc.boards.map((b, i) => (
                   <option value={i} key={i}>
                     {b.id}
                   </option>
                 ))}
               </select>
-              {board && <Drawing s={view} b={board} labels />}
+              {board && (
+                <Drawing
+                  s={view}
+                  b={board}
+                  tone="summary"
+                  returns={calc.returnsByBoard?.[board.id]}
+                  labels
+                />
+              )}
             </>
           ) : modal === 'delete-order' && deletion ? (
             <ConfirmRemoval
@@ -1213,10 +1443,11 @@ export default function App() {
             <NewOrderForm session={s} create={createOrder} />
           ) : modal.startsWith('cut-stock:') && !cutStock ? (
             <p role="alert">Этот остаток уже списан со склада.</p>
-          ) : modal === 'rack' || modal === 'source' || cutStock ? (
+          ) : modal === 'rack' || modal === 'order-stock' || modal === 'source' || cutStock ? (
             <Source
               s={s}
               manage={modal !== 'source'}
+              fromOrder={modal === 'order-stock'}
               initialItem={cutStock}
               pick={pick}
               close={() => M('')}
@@ -1253,7 +1484,7 @@ export default function App() {
               </p>
               <footer>
                 <button disabled={!board} onClick={() => board && dxf(board)}>
-                  DXF · {page + 1}
+                  DXF · {board?.id}
                 </button>
                 <button className="primary" onClick={() => window.print()}>
                   Печать / PDF
@@ -1282,7 +1513,13 @@ export default function App() {
               <p>
                 {s.material} · {dims({ ...s, w: b.w, h: b.h }).join(' × ')} мм · пропил {s.k} мм
               </p>
-              <Drawing s={{ ...s, w: b.w, h: b.h }} b={b} labels numbers />
+              <Drawing
+                s={{ ...s, w: b.w, h: b.h }}
+                b={b}
+                labels
+                numbers
+                returns={calc.returnsByBoard?.[b.id]}
+              />
             </article>
           ))}
         </div>

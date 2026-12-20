@@ -1,0 +1,929 @@
+.workspace {
+  height: 100dvh;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  --head: 52px;
+}
+.workspace header {
+  padding: 0 16px;
+}
+.workspace .backArrow {
+  padding: 0;
+  width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  flex: none;
+  color: var(--sub);
+}
+.workspace .brand {
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+  line-height: 20px;
+  flex-shrink: 0;
+}
+.project {
+  border: 0;
+  width: clamp(150px, 22vw, 380px);
+  padding: 4px 0;
+  min-width: 80px;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+.project:hover {
+  background: var(--base);
+}
+.kpis {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.kpis b {
+  color: var(--ink);
+}
+.summaryLink {
+  color: var(--link);
+  flex: none;
+}
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.workspace aside {
+  width: min(var(--inspector), 44vw);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  font-size: 14px;
+}
+.inspectorBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.inspectorBody > * {
+  flex-shrink: 0;
+}
+.resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 3;
+}
+.resize:hover,
+.resize:focus-visible {
+  background: var(--selected);
+}
+.workspace .sectionTitle {
+  padding: 12px var(--pad);
+  min-height: 56px;
+}
+.workspace h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 17px;
+}
+.workspace h2 small {
+  font-size: 12px;
+}
+.workspace .sectionTitle button {
+  padding: 0;
+  border: 0;
+  min-height: 32px;
+  color: var(--link);
+  font-size: 13px;
+  gap: 4px;
+  background: transparent;
+}
+.workspace .sectionTitle button:hover {
+  background: var(--base);
+}
+.stock {
+  padding: 0 var(--pad) 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.sourceButton {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  min-height: 60px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.sourceButton small {
+  margin-top: 3px;
+}
+.stock > .cutoutStart {
+  margin-top: 8px;
+  width: 100%;
+  font-size: 13px;
+}
+.stock label {
+  margin-top: 8px;
+}
+.stock input:read-only {
+  background: var(--base);
+}
+.stock .dimensions,
+.saw .dimensions {
+  align-items: flex-end;
+}
+.stock .dimensions label,
+.saw .dimensions label {
+  margin: 0;
+  font-size: 12px;
+}
+.blankSettings summary,
+.saw summary,
+.economy summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  font-weight: 500;
+  min-height: 36px;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+.blankSettings summary {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+  margin-top: 4px;
+}
+.blankSettings strong {
+  color: var(--ink);
+  margin-left: auto;
+}
+.workspace .saw,
+.workspace .economy {
+  padding: 0 var(--pad);
+}
+.workspace .saw summary > svg:first-child,
+.workspace .economy summary > svg:first-child {
+  display: none;
+}
+.saw summary svg:last-child,
+.economy summary svg:last-child,
+.factsLink svg:last-child {
+  margin-left: auto;
+}
+.cutInfo {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--sub);
+  border-bottom: 1px solid var(--line);
+  padding: 4px var(--pad) 12px;
+}
+.saw[open] + .cutInfo {
+  font-size: 0;
+  padding: 0 0 12px;
+}
+.inspectorBody > .find {
+  margin: 0 var(--pad) 12px;
+  width: auto;
+  min-height: 32px;
+  padding: 0 9px;
+}
+.inspectorBody > .find input {
+  font-size: 13px;
+}
+.parts {
+  min-height: 112px;
+  flex: 1 0 112px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--line);
+}
+.noParts {
+  padding: 12px var(--pad);
+  color: var(--sub);
+}
+.specRow {
+  border-bottom: 1px solid var(--line);
+}
+.specLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 5px 8px var(--pad);
+  min-height: 63px;
+  cursor: pointer;
+}
+.specRow.selected,
+.phonePart.selected {
+  box-shadow: inset 3px 0 var(--blue);
+  color: var(--ink);
+}
+.seq {
+  width: 24px;
+  min-width: 24px;
+  padding: 0 3px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+.selected .seq {
+  background: #d7eaf7;
+  color: #184666;
+  border-color: #bad5e6;
+}
+.specValues {
+  min-width: 0;
+  flex: 1;
+}
+.specRow .specLine input {
+  padding: 0;
+  background: transparent;
+  border: none;
+  height: auto;
+  border-radius: 3px;
+  line-height: 1.35;
+}
+.specLine input:hover,
+.specLine input:focus-visible {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.specLine input:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+.specLine .partname {
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.partDims,
+.partQty,
+.partDims input,
+.partQty input {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.partDims {
+  color: var(--sub);
+  margin-top: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  line-height: 1.55;
+}
+.partDims input {
+  color: inherit;
+  text-align: center;
+}
+.partDims input:first-child {
+  text-align: left;
+}
+.partQty input {
+  text-align: right;
+}
+.partQty {
+  flex: none;
+}
+.specLine .expandPart {
+  width: 21px;
+  color: var(--sub);
+}
+.options {
+  padding: 6px var(--pad) 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.options input {
+  width: 66px;
+}
+.options button,
+.options select {
+  font-size: 13px;
+}
+.inspectorFoot {
+  border-top: 1px solid var(--line);
+  padding: 8px var(--pad);
+  margin-top: auto;
+}
+.inspectorFoot button {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 36px;
+  gap: 12px;
+  font-size: 13px;
+}
+.inspectorFoot small {
+  margin-left: auto;
+}
+.economy {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.economy[open] {
+  padding-bottom: 12px;
+}
+.economy table {
+  width: 100%;
+  margin: 8px 0;
+}
+.economy td,
+.economy th {
+  font-size: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  padding: 7px 2px;
+}
+.economy td {
+  text-align: right;
+}
+.economy .dimensions {
+  align-items: flex-end;
+}
+.economy p {
+  color: var(--sub);
+  font-size: 13px;
+}
+.workspace main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  position: relative;
+}
+.workspace nav,
+.toolbar,
+.caption,
+.editorRail,
+.phonePart {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.workspace nav {
+  height: 52px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: 0 20px;
+}
+.workspace nav > .seg {
+  flex: none;
+}
+.workspace nav h1 {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  font-weight: 600;
+  margin-right: auto;
+}
+.workspace nav button {
+  white-space: nowrap;
+}
+.viewport {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--canvas);
+  touch-action: none;
+}
+.caption {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  z-index: 1;
+  height: 44px;
+  font-size: 13px;
+  color: var(--sub);
+  pointer-events: none;
+}
+.caption .boardChooser {
+  pointer-events: auto;
+}
+.caption strong {
+  color: var(--ink);
+}
+.stage {
+  position: absolute;
+  inset: 44px 2.4% 56px;
+  min-height: 0;
+}
+.mode-hand,
+.mode-orbit {
+  cursor: grab;
+}
+.mode-hand:active,
+.mode-orbit:active,
+.mode-piece [data-piece]:active {
+  cursor: grabbing;
+}
+.mode-piece [data-piece] {
+  cursor: move;
+}
+.mapRegion {
+  cursor: pointer;
+}
+.mapRegion:hover path {
+  stroke: #17654e;
+  stroke-width: 2;
+}
+.toolbar {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 4px;
+  gap: 2px;
+  font-size: 13px;
+  box-shadow: 0 2px 6px #1c36450c;
+  white-space: nowrap;
+  z-index: 1;
+}
+.toolbar i {
+  height: 18px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 6px;
+}
+.toolbar span {
+  min-width: 46px;
+  text-align: center;
+}
+.workspace .legend {
+  padding: 0 20px;
+}
+.editorRail {
+  min-height: 76px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--line);
+  flex: none;
+}
+.editorRail .unused {
+  font-size: 13px;
+}
+.returnStrip {
+  padding: 6px 12px;
+  min-height: 52px;
+  text-align: left;
+  gap: 26px;
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--link);
+}
+.returnStrip small {
+  color: var(--ink);
+  margin-bottom: 1px;
+}
+.status,
+.resetLayout {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.resetLayout {
+  right: 12px;
+  top: 5px;
+}
+.viewport:has(.resetLayout) .caption > span {
+  display: none;
+}
+.resetLayout button {
+  font-size: 13px;
+  min-height: 32px;
+}
+.status {
+  bottom: 165px;
+  right: 20px;
+  max-width: min(330px, 90%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px #1c364512;
+}
+.empty,
+.skeleton {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 90%;
+  max-width: 480px;
+  text-align: center;
+}
+.empty p {
+  margin: 12px 0;
+  color: var(--sub);
+}
+.phoneParts,
+.hideAside {
+  display: none;
+}
+@media (max-height: 810px) {
+  .workspace {
+    --head: 46px;
+  }
+  .workspace nav {
+    height: 48px;
+  }
+  .workspace .sectionTitle {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .sourceButton {
+    min-height: 50px;
+  }
+  .saw summary,
+  .economy summary,
+  .blankSettings summary {
+    min-height: 32px;
+  }
+  .stock {
+    margin-bottom: 4px;
+    padding-bottom: 8px;
+  }
+  .editorRail {
+    min-height: 64px;
+    padding-block: 4px;
+  }
+  .caption {
+    height: 36px;
+  }
+  .stage {
+    inset: 36px 2% 50px;
+  }
+  .status {
+    bottom: 150px;
+  }
+}
+@media (min-width: 1050px) and (max-height: 765px) {
+  .workspace .legend {
+    min-height: 28px;
+  }
+  .editorRail .sheetbar button,
+  .editorRail .returnStrip {
+    height: 44px;
+    min-height: 44px;
+    padding-block: 2px;
+  }
+  .editorRail {
+    min-height: 56px;
+  }
+}
+@media (max-width: 1180px) {
+  .workspace .legend {
+    font-size: 12px;
+    gap: 12px;
+  }
+  .workspace .units {
+    display: none;
+  }
+  .workspace header {
+    gap: 12px;
+  }
+  .kpis {
+    gap: 12px;
+  }
+  .workspace nav,
+  .editorRail {
+    padding-inline: 14px;
+  }
+}
+@media (min-width: 820px) and (max-width: 1070px) {
+  .workspace .summaryLink span,
+  .workspace .exportBtn span {
+    display: none;
+  }
+  .workspace aside {
+    max-width: 34vw;
+  }
+  .workspace nav {
+    gap: 8px;
+  }
+  .workspace .legend {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .workspace .legend span {
+    gap: 4px;
+  }
+  .caption .format,
+  .caption small {
+    display: none;
+  }
+  .workspace .exportBtn {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 960px) {
+  .workspace .wideKey,
+  .kpis span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 819px) {
+  .workspace aside {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(306px, 94vw);
+    z-index: 5;
+  }
+  .hideAside {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #11253641;
+    z-index: 4;
+  }
+  .resize,
+  .workspace .units,
+  .workspace .wideKey,
+  .kpis {
+    display: none;
+  }
+  .project {
+    flex: 1;
+  }
+  .workspace header {
+    gap: 10px;
+    padding: 0 12px;
+  }
+  .workspace .brand {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 19px;
+  }
+  .workspace nav {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .workspace .legend {
+    gap: 12px;
+    padding: 0 12px;
+  }
+  .editorRail {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .workspace nav h1 {
+    font-size: 16px;
+  }
+  .stage {
+    inset-inline: 1%;
+  }
+  .specLine {
+    padding-block: 10px;
+  }
+}
+@media (max-width: 680px) {
+  .workspace header {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .workspace .summaryLink span,
+  .workspace header .divider,
+  .exportBtn span,
+  .workspace .caption small {
+    display: none;
+  }
+  .workspace .summaryLink {
+    min-width: 30px;
+  }
+  .workspace .project {
+    font-size: 14px;
+  }
+  .workspace header .spacer {
+    display: none;
+  }
+  .workspace nav {
+    height: 48px;
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .workspace nav h1 {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .workspace nav button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+  .workspace nav .icon {
+    width: 26px;
+    padding: 0;
+  }
+  .workspace nav .seg {
+    position: absolute;
+    top: 50px;
+    right: 6px;
+    z-index: 2;
+    gap: 0;
+    padding: 1px;
+  }
+  .workspace nav .seg button {
+    padding: 0 6px;
+    min-height: 29px;
+    font-size: 12px;
+  }
+  .caption {
+    font-size: 12px;
+    left: 8px;
+    right: 8px;
+    height: 36px;
+  }
+  .caption > span,
+  .caption .spacer {
+    display: none;
+  }
+  .stage {
+    inset: 42px 2px 52px;
+  }
+  .editorRail {
+    padding: 6px 8px;
+    flex-wrap: wrap;
+  }
+  .editorRail .sheetbar {
+    flex: 1;
+  }
+  .editorRail .spacer {
+    display: none;
+  }
+  .editorRail .returnStrip {
+    width: 100%;
+    min-height: 36px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .returnStrip > span {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+  }
+  .returnStrip small {
+    margin: 0;
+  }
+  .workspace .sheetbar button {
+    height: 36px;
+    padding: 4px 10px;
+  }
+  .workspace .sheetbar small {
+    display: none;
+  }
+  .toolbar {
+    max-width: 99%;
+    gap: 0;
+  }
+  .toolbar i {
+    margin: 0 3px;
+  }
+  .legend span {
+    white-space: nowrap;
+  }
+  .viewport:has(.resetLayout) .caption {
+    display: none;
+  }
+  .resetLayout {
+    top: 36px;
+    right: 8px;
+  }
+  .resetLayout button {
+    font-size: 12px;
+  }
+  .turnPanel {
+    top: 44px;
+  }
+  .status {
+    bottom: 30%;
+    right: 8px;
+  }
+}
+@media (max-width: 680px) and (min-height: 630px) {
+  .phoneParts {
+    display: block;
+    flex: none;
+    max-height: 25dvh;
+    overflow-y: auto;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+  }
+  .phoneParts .sectionTitle {
+    min-height: 40px;
+    padding: 4px 12px;
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    z-index: 1;
+  }
+  .phonePart {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px 12px;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    min-height: 54px;
+  }
+  .phonePart > span:last-child {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .phonePart small {
+    font-size: 12px;
+  }
+  .workspace main:has(.turnPanel) .phoneParts {
+    display: none;
+  }
+}
+@media (max-width: 375px) {
+  .workspace nav h1 {
+    font-size: 13px;
+  }
+  .workspace .brand svg,
+  .workspace .exportBtn svg + span {
+    display: none;
+  }
+  .workspace nav .primary {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .toolbar .icon {
+    width: 29px;
+  }
+}
+@media (max-height: 540px) {
+  .workspace {
+    --head: 40px;
+  }
+  .workspace nav {
+    height: 42px;
+  }
+  .editorRail {
+    min-height: 0;
+    padding-block: 2px;
+  }
+  .editorRail .thumb,
+  .workspace .legend,
+  .editorRail .sheetbar small,
+  .returnStrip small {
+    display: none;
+  }
+  .editorRail button {
+    height: auto;
+    min-height: 32px;
+  }
+  .stage {
+    inset-block: 36px 44px;
+  }
+  .toolbar {
+    bottom: 0;
+    padding: 2px;
+  }
+  .turnPanel {
+    max-height: 90%;
+    overflow: auto;
+  }
+}

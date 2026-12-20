@@ -166,41 +166,50 @@ export function remnants(s: CutSettings, b: CutBoard) {
 }
 export const minSize = (s: Pick<CutSettings, 'minRemnant'>) =>
   Math.max(1, Number(s.minRemnant) || 100)
-export function scoreBoard(s: CutSettings, b: CutBoard) {
+export function scoreBoard(s: CutSettings, b: CutBoard, accepted?: Paths[]) {
   const pieces = remnants(s, b),
     min = minSize(s),
     long = ['Кругляк', 'Профиль'].includes(s.kind)
   let credit = 0,
     small = 0,
     scrap = 0
-  const selected = []
+  const selected: Paths[] = []
+  function recover(paths: Paths, manual = false) {
+    const core = long
+      ? bounds(paths).w >= min
+        ? paths
+        : []
+      : grow(paths, -(min / 2 - 0.01), C.JoinType.jtMiter)
+    if (!core.length) return manual ? paths : []
+    return long
+      ? paths
+      : combine(paths, grow(core, min / 2 - 0.01, C.JoinType.jtMiter), 'intersection')
+  }
+  function value(paths: Paths, recovered: Paths) {
+    const frame = bounds(paths)
+    return area(recovered) * Math.min(1, area(paths) / (frame.w * frame.h))
+  }
+  // Narrow scrap is a property of the original cut, even after a partial return.
   for (const paths of pieces) {
-    const total = area(paths),
-      core = long
-        ? bounds(paths).w >= min
-          ? paths
-          : []
-        : grow(paths, -(min / 2 - 0.01), C.JoinType.jtMiter)
-    if (!core.length) {
+    const recovered = recover(paths)
+    if (!recovered.length) {
       small++
-      scrap += total
+      scrap += area(paths)
       continue
     }
     selected.push(paths)
-    const recovered = long
-      ? paths
-      : combine(paths, grow(core, min / 2 - 0.01, C.JoinType.jtMiter), 'intersection')
-    const frame = bounds(paths)
-    credit += area(recovered) * Math.min(1, total / (frame.w * frame.h))
+    if (!accepted) credit += value(paths, recovered)
     const slivers = components(combine(paths, recovered, 'difference')).filter((r) => area(r) >= 1)
     small += slivers.length
-    scrap += total - area(recovered)
+    scrap += area(paths) - area(recovered)
   }
+  // An empty saved list means the operator explicitly returned nothing.
+  if (accepted) for (const paths of accepted) credit += value(paths, recover(paths, true))
   return {
     credit,
     small,
     scrap,
-    selected,
+    selected: accepted ?? selected,
     split: fragmentation(pieces, min).penalty,
     total: area(outline(b)),
     used: b.parts.reduce((n, p) => n + area(outline(p)), 0),
@@ -209,7 +218,8 @@ export function scoreBoard(s: CutSettings, b: CutBoard) {
 export function metrics<T extends CutBoard>(
   s: CutSettings,
   boards: T[],
-  record?: (board: T, selected: Paths[]) => void,
+  record?: (board: T, selected: Paths[], usage: ReturnType<typeof scoreBoard>) => void,
+  accepted?: (board: T) => Paths[],
 ) {
   const v = {
     eff: 0,
@@ -225,8 +235,8 @@ export function metrics<T extends CutBoard>(
     buy: 0,
   }
   for (const b of boards) {
-    const q = scoreBoard(s, b)
-    record?.(b, q.selected)
+    const q = scoreBoard(s, b, accepted?.(b))
+    record?.(b, q.selected, q)
     v.count += q.selected.length
     for (const k of ['credit', 'small', 'scrap', 'split', 'total', 'used'] as const) v[k] += q[k]
     if (!b.stock) v.buy += q.total

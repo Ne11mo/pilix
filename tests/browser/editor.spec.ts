@@ -63,6 +63,7 @@ test('Перенос между досками сохраняется и мен�
   await page.evaluate((s) => localStorage.setItem('pilix-orders-v2', JSON.stringify(s)), order)
   await page.reload()
   await page.locator('.orderRow').first().click()
+  await page.getByRole('button', { name: 'Все листы', exact: true }).click()
   const boards = page.locator('.stage [data-board]')
   await expect(boards).toHaveCount(2)
   const chip = page.locator('.stage [data-piece="chip/0"]')
@@ -162,6 +163,7 @@ test('Точный поворот, векторный вырез, приёмка
   await expect(piece).toContainText('-12,75°')
   await btn('К сводке заказа').click()
   await btn('Завершить заказ').click()
+  await btn('Изменить форму остатка').click()
   await btn('Нарисовать вырез в остатке').click()
   const map = page.locator('.receiptMap svg')
   for (const [x, y] of [

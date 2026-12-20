@@ -1,19 +1,35 @@
 import type { Part } from './types'
+import { memo, useState } from 'react'
+import { ChevronDown, Trash2 } from 'lucide-react'
+import { matches, pos, SearchBox } from './Workshop'
+
 type TableActions = {
   long: boolean
   A: (id: string | null) => void
+  focusPart: (id: string) => void
   part: (id: string, k: keyof Part, v: string | number) => void
   remove: (id: string) => void
   M: (modal: string) => void
 }
 type RowProps = TableActions & { p: Part; i: number; selected: boolean }
-import React, { memo } from 'react'
-import { Trash2 } from 'lucide-react'
-import { colors } from './Map'
-const Row = memo(function Row({ p, i, long, selected, A, part, remove, M }: RowProps) {
+const Row = memo(function Row({ p, i, long, selected, A, part, remove, M, focusPart }: RowProps) {
+  const [expanded, expand] = useState(false)
+  const circle = !long && p.shape === 'Круг'
+  const field = (k: 'q' | 'w' | 'h', label: string) => (
+    <input
+      type="number"
+      aria-label={label}
+      title={label}
+      step={k === 'q' ? 1 : 'any'}
+      min={k === 'q' ? 1 : 0}
+      style={{ width: Math.max(k === 'q' ? 1.5 : 2.5, String(p[k]).length + 0.5) + 'ch' }}
+      value={p[k]}
+      onChange={(e) => part(p.id, k, e.target.value)}
+    />
+  )
   return (
     <section
-      className={selected ? 'selected' : ''}
+      className={'specRow' + (selected ? ' selected' : '')}
       onMouseEnter={() => A(p.id)}
       onMouseLeave={() => A(null)}
       onFocus={() => A(p.id)}
@@ -24,71 +40,83 @@ const Row = memo(function Row({ p, i, long, selected, A, part, remove, M }: RowP
         }
       }}
     >
-      <div className="partname">
-        <i style={{ background: colors[i % colors.length] }} />
-        <input
-          aria-label="Название детали"
-          value={p.name}
-          onChange={(e) => part(p.id, 'name', e.target.value)}
-        />
+      <div className="specLine" onClick={() => focusPart(p.id)}>
         <button
-          className="icon"
-          aria-label={'Удалить ' + p.name}
-          title={'Удалить ' + p.name}
-          onClick={() => remove(p.id)}
+          className="seq"
+          title="Показать деталь на карте"
+          aria-label={'Показать на карте ' + p.name + ', позиция ' + pos(i)}
         >
-          <Trash2 size={17} />
+          {pos(i)}
+        </button>
+        <div className="specValues">
+          <input
+            aria-label="Название детали"
+            className="partname"
+            title={p.name}
+            value={p.name}
+            onChange={(e) => part(p.id, 'name', e.target.value)}
+          />
+          <div className="partDims">
+            {circle ? 'Ø ' : ''}
+            {field('w', circle ? 'Ø, мм' : 'Длина, мм')}
+            {!circle && !long && <> × {field('h', 'Ширина, мм')}</>} мм
+          </div>
+        </div>
+        <span className="partQty">{field('q', 'Кол-во')} шт.</span>
+        <button
+          className="icon expandPart"
+          title="Форма, поворот и удаление"
+          aria-label={'Параметры детали ' + p.name}
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          <ChevronDown size={14} />
         </button>
       </div>
-      <div className="dimensions">
-        {[
-          ['w', !long && p.shape === 'Круг' ? 'Ø, мм' : 'Длина, мм'],
-          ...(!long && p.shape !== 'Круг' ? [['h', 'Ширина, мм']] : []),
-          ['q', 'Кол-во'],
-        ].map(([k, l]) => (
-          <label key={k}>
-            {l}
-            <input
-              type="number"
-              value={p[k as 'w' | 'h' | 'q']}
-              onChange={(e) => part(p.id, k as keyof Part, e.target.value)}
-            />
-          </label>
-        ))}
-      </div>
-      {!long && (
+      {expanded && (
         <div className="options">
-          <select
-            aria-label="Форма детали"
-            title="Круг задаётся диаметром, прямоугольник — длиной и шириной"
-            value={p.shape}
-            onChange={(e) => part(p.id, 'shape', e.target.value)}
-          >
-            <option>Прямоугольник</option>
-            <option>Круг</option>
-            {p.contour && <option>Контур</option>}
-          </select>
-          <button title="Редактировать контур детали" onClick={() => M('vector:' + p.id)}>
-            Контур…
-          </button>
-          {p.shape !== 'Круг' && (
-            <button
-              title="Настроить поворот отдельной копии"
-              onClick={() => M('instance:' + p.id + '/0')}
-            >
-              Поворот экземпляра…
-            </button>
+          {!long && (
+            <>
+              <select
+                aria-label="Форма детали"
+                value={p.shape}
+                onChange={(e) => part(p.id, 'shape', e.target.value)}
+              >
+                <option>Прямоугольник</option>
+                <option>Круг</option>
+                {p.contour && <option>Контур</option>}
+              </select>
+              <button title="Редактировать контур детали" onClick={() => M('vector:' + p.id)}>
+                Контур…
+              </button>
+              {!circle && (
+                <button
+                  title="Настроить поворот отдельной копии"
+                  onClick={() => M('instance:' + p.id + '/0')}
+                >
+                  Поворот экземпляра…
+                </button>
+              )}
+              <label title="Полоса кромления на стороне материала вдоль внешнего контура и отверстий">
+                Кромка внутрь, мм
+                <input
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={p.edgeMM ?? (p.edges ? 1 : 0)}
+                  onChange={(e) => part(p.id, 'edgeMM', Math.max(0, +e.target.value))}
+                />
+              </label>
+            </>
           )}
-          <label title="Полоса кромления на стороне материала вдоль внешнего контура и отверстий">
-            Кромка внутрь, мм
-            <input
-              type="number"
-              min="0"
-              step="0.1"
-              value={p.edgeMM ?? (p.edges ? 1 : 0)}
-              onChange={(e) => part(p.id, 'edgeMM', Math.max(0, +e.target.value))}
-            />
-          </label>
+          <button
+            className="plain delete"
+            aria-label={'Удалить ' + p.name}
+            onClick={() => remove(p.id)}
+          >
+            <Trash2 size={15} />
+            Удалить деталь
+          </button>
         </div>
       )}
     </section>
@@ -99,11 +127,23 @@ export const PartsTable = memo(function PartsTable({
   active,
   ...props
 }: TableActions & { parts: Part[]; active: string | null }) {
+  const [query, search] = useState('')
+  const rows = parts
+    .map((p, i) => ({ p, i }))
+    .filter(({ p, i }) => matches(pos(i) + ' ' + p.name + ' ' + p.w + ' × ' + p.h, query))
   return (
-    <div className="parts">
-      {parts.map((p, i) => (
-        <Row key={p.id} selected={active === p.id} p={p} i={i} {...props} />
-      ))}
-    </div>
+    <>
+      <SearchBox placeholder="Номер или название" value={query} change={search} />
+      <div className="parts">
+        {rows.map(({ p, i }) => (
+          <Row key={p.id} selected={active === p.id} p={p} i={i} {...props} />
+        ))}
+        {!rows.length && (
+          <p className="noParts">
+            {query ? 'Нет таких деталей' : 'Добавьте детали вручную или из файла'}
+          </p>
+        )}
+      </div>
+    </>
   )
 })

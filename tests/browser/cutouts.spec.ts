@@ -37,6 +37,7 @@ test('Векторный режим приёмки вырезает из выб�
   await page.locator('.orderRow').first().click()
   await button(page, 'К сводке заказа').click()
   await button(page, 'Завершить заказ').click()
+  await button(page, 'Изменить форму остатка').click()
   await button(page, 'Векторный режим').click()
   const cut = button(page, 'Нарисовать вырез на контуре')
   await expect(cut).toBeEnabled()

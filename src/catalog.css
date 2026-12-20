@@ -1,0 +1,500 @@
+.catalog,
+.stockManager .inventory {
+  max-width: 1224px;
+}
+.catalog .mainhead,
+.stockManager .mainhead {
+  min-height: 84px;
+  gap: 12px;
+}
+.orderTabs,
+.orderTools,
+.cardInfo,
+.stockFilters,
+.inStock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.orderTabs {
+  height: 53px;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.orderTabs > .plain {
+  height: calc(100% + 1px);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 16px;
+  color: var(--sub);
+}
+.orderTabs > .plain[aria-pressed='true'] {
+  border-bottom-color: var(--link);
+  color: var(--link);
+  background: transparent;
+}
+.orderCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+.orderCard {
+  min-width: 0;
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  --chart: clamp(124px, 16.75vh, 174px);
+}
+.orderCard:hover,
+.orderCard:focus-within {
+  border-color: var(--ruler);
+}
+.orderCard .orderRow {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+}
+.orderCard .orderRow:focus-visible {
+  outline-offset: -3px;
+}
+.cardMap,
+.pendingMap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.cardMap {
+  height: var(--chart);
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--base) 65%, var(--surface));
+}
+.pendingMap {
+  font-size: 14px;
+  color: var(--sub);
+  flex-direction: column;
+}
+.cardMap .drawing {
+  max-width: 100%;
+  max-height: 100%;
+}
+.orderCard .orderRow strong,
+.orderCard .orderRow small,
+.orderLine strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.orderCard .orderRow strong {
+  font-size: 18px;
+  margin: 12px 88px 0 20px;
+  line-height: 24px;
+}
+.orderCard .orderRow small {
+  font-size: 14px;
+  margin: 6px 20px 10px;
+  line-height: 24px;
+}
+.orderTools {
+  gap: 0;
+  justify-content: flex-end;
+  color: var(--sub);
+}
+.orderCard .orderTools {
+  position: absolute;
+  top: calc(var(--chart) + 8px);
+  right: 10px;
+}
+.cardInfo {
+  border-top: 1px solid var(--line);
+  margin: 0 20px;
+  font-size: 14px;
+  gap: 12px;
+  min-height: 48px;
+}
+.cardInfo .divider {
+  height: 16px;
+}
+.cardInfo span {
+  white-space: nowrap;
+}
+.toRemnants,
+.toRemnants:hover:not(:disabled) {
+  color: var(--green);
+  white-space: nowrap;
+}
+.orderLine,
+.stockTable {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+  min-height: 68px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+}
+.orderLine {
+  grid-template-columns: 2fr 1.45fr 0.52fr 0.65fr 0.88fr 1fr 64px;
+}
+.orderLine .orderRow {
+  gap: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.orderLine > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orderLine strong {
+  font-size: 15px;
+}
+.tinyMap {
+  width: 72px;
+  height: 40px;
+  flex: none;
+}
+.tinyMap .pendingMap {
+  font-size: 0;
+  gap: 0;
+}
+.orderLine .toRemnants {
+  justify-content: flex-start;
+}
+.colHead {
+  background: var(--base);
+  color: var(--sub);
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  min-height: 40px;
+  padding-block: 6px;
+}
+.pager,
+.noResults {
+  color: var(--sub);
+  font-size: 14px;
+}
+.pager {
+  margin: 12px 0;
+  gap: 4px;
+}
+.noResults {
+  padding: 48px 0;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.stockManager .mainhead h2 {
+  margin: 0;
+}
+.stockFilters {
+  min-height: 56px;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+.stockFilters select {
+  width: auto;
+  min-width: 160px;
+  max-width: 100%;
+  height: 40px;
+}
+.stockFilters button[aria-pressed] {
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.stockRow {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+}
+.stockTable {
+  grid-template-columns: 1fr 1.65fr 1fr 2.12fr 1.22fr 1fr 20px;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.stockTable > * {
+  min-width: 0;
+}
+button.stockTable {
+  border: 0;
+  border-radius: 0;
+  font-weight: 400;
+}
+.stockManager .stockTable {
+  padding-right: 84px;
+}
+.stockTable > span:nth-child(6) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stockRow .orderTools {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+.stockIcon {
+  width: 68px;
+  height: 32px;
+  display: block;
+}
+.inspectStock .stockIcon {
+  width: 100%;
+  height: 210px;
+  padding: 24px;
+  background: var(--base);
+  margin: 16px 0;
+}
+.inventory form {
+  max-width: 690px;
+  margin: 8px auto 24px;
+  border-block: 1px solid var(--line);
+  padding: 12px 0 20px;
+}
+.inventory form > .seg,
+.inventory form > button {
+  margin-top: 8px;
+}
+.stockPicker .mainhead {
+  min-height: 36px;
+}
+.stockPicker .mainhead h2 {
+  font-size: 22px;
+}
+.stockPicker .sectionTitle {
+  margin-top: 16px;
+}
+.newBlank {
+  width: 100%;
+  margin-top: 8px;
+}
+.stockPicker .stockTable {
+  grid-template-columns: 1fr 1.25fr 60px 1.55fr 0.75fr 16px;
+  gap: 8px;
+  padding: 8px 42px 8px 6px;
+  font-size: 13px;
+}
+.stockPicker .stockIcon {
+  width: 54px;
+}
+.stockPicker .stockTable > span:nth-child(5) {
+  display: none;
+}
+@media (min-width: 1061px) and (max-height: 810px) {
+  .catalog .mainhead,
+  .stockManager .mainhead {
+    min-height: 68px;
+  }
+  .orderTabs {
+    height: 44px;
+    margin-bottom: 12px;
+  }
+  .orderCard {
+    --chart: clamp(110px, 16vh, 135px);
+  }
+  .orderCard .orderRow strong {
+    margin-top: 9px;
+  }
+  .orderCard .orderRow small {
+    margin-block: 3px 6px;
+  }
+  .cardInfo {
+    min-height: 42px;
+  }
+  .orderLine,
+  .stockTable {
+    min-height: 58px;
+  }
+  .colHead {
+    min-height: 36px;
+  }
+}
+@media (max-width: 1190px) {
+  .cardInfo,
+  .orderCard .orderRow small {
+    margin-inline: 12px;
+  }
+  .cardInfo,
+  .cardInfo button {
+    font-size: 13px;
+    gap: 7px;
+  }
+  .orderCard .orderRow strong {
+    margin-left: 12px;
+    font-size: 16px;
+  }
+  .orderLine {
+    gap: 10px;
+    grid-template-columns: 2.2fr 1.5fr 0.55fr 0.66fr 1fr 30px 64px;
+  }
+  .orderLine .continue {
+    font-size: 0;
+    gap: 0;
+  }
+  .stockManager .stockTable {
+    grid-template-columns: 1fr 1.6fr 0.8fr 2fr 1fr 1fr 16px;
+    gap: 8px;
+  }
+}
+@media (max-width: 1060px) {
+  .orderCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stockManager .stockTable {
+    grid-template-columns: 1fr 1.6fr 2fr 1fr 1fr 16px;
+  }
+  .stockManager .stockTable > :nth-child(3) {
+    display: none;
+  }
+  .orderLine {
+    grid-template-columns: 2fr 1.5fr 0.6fr 1fr 64px;
+  }
+  .orderLine > :nth-child(4),
+  .orderLine > :nth-child(6) {
+    display: none;
+  }
+  .tinyMap {
+    width: 50px;
+  }
+}
+@media (max-width: 860px) {
+  .stockManager .mainhead,
+  .catalog .mainhead {
+    flex-wrap: wrap;
+  }
+  .stockManager .mainhead .find,
+  .catalog .mainhead .find {
+    width: 210px;
+  }
+  .stockManager .stockTable {
+    grid-template-columns: 1fr 1.5fr 1.6fr 1fr 16px;
+  }
+  .stockManager .stockTable > :nth-child(5),
+  .orderLine > :nth-child(3) {
+    display: none;
+  }
+  .orderLine {
+    grid-template-columns: 1.75fr 1.35fr 1fr 64px;
+  }
+}
+@media (max-width: 680px) {
+  .stockManager .mainhead .find,
+  .catalog .mainhead .find {
+    order: 4;
+    flex-basis: 100%;
+  }
+  .stockManager .mainhead,
+  .catalog .mainhead {
+    gap: 8px;
+  }
+  .orderCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .orderTabs {
+    gap: 12px;
+    height: 46px;
+  }
+  .orderTabs > .plain {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .orderTabs > .plain svg,
+  .colHead {
+    display: none;
+  }
+  .orderTabs .seg button {
+    width: 27px;
+  }
+  .orderCard .orderRow strong {
+    margin-block: 10px 0;
+  }
+  .orderCard .orderRow small {
+    margin-block: 3px 6px;
+  }
+  .cardInfo {
+    min-height: 42px;
+  }
+  .orderLine {
+    grid-template-columns: minmax(0, 1fr) auto 34px;
+    gap: 4px 8px;
+    padding: 10px 0;
+  }
+  .orderLine .orderRow {
+    grid-column: 1;
+    align-self: end;
+  }
+  .orderLine > :nth-child(2) {
+    grid-column: 1;
+    font-size: 13px;
+    color: var(--sub);
+  }
+  .orderLine .toRemnants {
+    grid-area: 1/2/3/3;
+  }
+  .orderLine .orderTools {
+    grid-area: 1/3/3/4;
+    flex-direction: column;
+  }
+  .tinyMap {
+    display: none;
+  }
+  .stockManager .stockTable,
+  .stockPicker .stockTable {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+    padding: 12px 74px 12px 0;
+    font-size: 13px;
+  }
+  .stockPicker .stockTable {
+    padding-right: 42px;
+  }
+  .stockTable > :nth-child(3),
+  .stockTable > :nth-child(7) {
+    display: none;
+  }
+  .stockTable > :nth-child(1) {
+    grid-area: 1/2;
+    text-align: right;
+  }
+  .stockTable > :nth-child(2) {
+    grid-area: 1/1;
+  }
+  .stockTable > :nth-child(4) {
+    grid-area: 2/1;
+  }
+  .stockTable > :nth-child(6) {
+    grid-area: 2/2;
+    justify-content: flex-end;
+  }
+  .stockFilters {
+    flex-wrap: wrap;
+  }
+  .stockPicker .stockFilters > * {
+    width: 100%;
+  }
+  .stockPicker .sectionTitle {
+    flex-wrap: wrap;
+  }
+  .stockManager .mainhead h2 {
+    font-size: 21px;
+  }
+}
+@media (max-width: 365px) {
+  .mainhead .spacer,
+  .orderTabs small {
+    display: none;
+  }
+  .mainhead {
+    justify-content: space-between;
+  }
+}

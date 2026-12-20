@@ -4,7 +4,18 @@ import type { Calculation, CalculationInput } from './types'
 
 const empty: Calculation = { boards: [] }
 
-export function useCalculation(s: CalculationInput, enabled: boolean) {
+// Do not run a full page of nesting jobs at once when browsing the catalog.
+const previews = new Set<() => void>()
+let running = 0
+function nextPreview() {
+  const job = previews.values().next().value
+  if (job && running < 2) {
+    previews.delete(job)
+    job()
+  }
+}
+
+export function useCalculation(s: CalculationInput, enabled: boolean, preview = false) {
   const input = useMemo<CalculationInput>(
     () => ({
       kind: s.kind,
@@ -49,11 +60,23 @@ export function useCalculation(s: CalculationInput, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     let worker: Worker | undefined
-    const finish = (value: Calculation) => {
-      store({ input, value })
+    let active = false
+    const release = () => {
       worker?.terminate()
+      if (preview && active) {
+        running--
+        nextPreview()
+      }
+      active = false
     }
-    const timer = setTimeout(() => {
+    const finish = (value: Calculation) => {
+      if (!active) return
+      store({ input, value })
+      release()
+    }
+    const run = () => {
+      active = true
+      if (preview) running++
       try {
         worker = new CuttingWorker()
         worker.onmessage = (e: MessageEvent<Calculation>) => finish(e.data)
@@ -66,12 +89,18 @@ export function useCalculation(s: CalculationInput, enabled: boolean) {
           error: error instanceof Error ? error.message : 'Ошибка запуска расчёта.',
         })
       }
+    }
+    const timer = setTimeout(() => {
+      if (!preview) return run()
+      previews.add(run)
+      nextPreview()
     }, 90)
     return () => {
       clearTimeout(timer)
-      worker?.terminate()
+      previews.delete(run)
+      release()
     }
-  }, [input, enabled])
+  }, [input, enabled, preview])
   const value = input === result?.input ? result.value : empty
   const actual = value.actual
   const calc = actual

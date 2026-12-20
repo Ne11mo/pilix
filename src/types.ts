@@ -62,6 +62,14 @@ export interface Stock {
   slot?: string
   reserved?: boolean
 }
+// Keep the accepted geometry with the order, even after the stock is reused.
+export interface AcceptedPiece extends Rect {
+  id: string
+  boardId: string
+  slot: string
+  contour?: Paths
+  circle?: boolean
+}
 export interface CalculationInput {
   kind: Kind
   material: string
@@ -77,7 +85,7 @@ export interface CalculationInput {
   positions?: Record<string, { signature: string; coords: Record<string, Pick<Rect, 'x' | 'y'>> }>
   manualBase?: { key: string; boards: Board[] } | null
   optimizedKey?: string
-  completed?: { boards: Board[]; at: string; returns: string[] }
+  completed?: { boards: Board[]; at: string; returns: string[]; accepted?: AcceptedPiece[] }
   minRemnant?: number
   returnPercent?: number
   price?: number
@@ -99,6 +107,7 @@ export type ReturnContours = Record<string, Paths[]>
 
 export interface Calculation {
   returnsByBoard?: ReturnContours
+  usageByBoard?: Record<string, Pick<Metrics, 'total' | 'used' | 'credit'>>
   boards: Board[]
   actual?: Metrics
   error?: string

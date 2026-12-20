@@ -49,7 +49,7 @@ export function editReceiptSelection(
     return [...selected.filter((piece) => piece.board !== board), ...asPieces(region)]
   }
   if (operation === 'remove') {
-    if (!touched.length) throw new Error('Нарисуйте вырез на синем остатке.')
+    if (!touched.length) throw new Error('Нарисуйте вырез на выбранном остатке.')
     const removed = grow(region, kerf)
     return selected.flatMap((piece) => {
       if (piece.board !== board || !intersects(outline(piece), removed)) return [piece]

@@ -1,4 +1,4 @@
-import type { Board, Order, Part, ShopState, Stock } from './types'
+import type { AcceptedPiece, Board, Order, Part, ShopState, Stock } from './types'
 type LegacyRow = Partial<Part> & { mat: string; t: number; grain?: boolean }
 interface LegacySession {
   parts?: LegacyRow[]
@@ -160,7 +160,12 @@ export function deleteRemnant(session: ShopState, item: Stock): ShopState {
   }
 }
 
-export function finishOrder(s: ShopState, boards: Board[], returns: Stock[]): ShopState {
+export function finishOrder(
+  s: ShopState,
+  boards: Board[],
+  returns: Stock[],
+  accepted?: AcceptedPiece[],
+): ShopState {
   if (s.emptyCatalog || s.completed || !boards.length)
     throw Error('Для завершения нужен открытый заказ с рассчитанной картой.')
   const consumed = new Set(boards.filter((b) => b.stock).map((b) => b.id))
@@ -170,7 +175,12 @@ export function finishOrder(s: ShopState, boards: Board[], returns: Stock[]): Sh
   }
   return {
     ...s,
-    completed: { at: new Date().toISOString(), boards: boards, returns: returns.map((r) => r.id) },
+    completed: {
+      at: new Date().toISOString(),
+      boards,
+      returns: returns.map((r) => r.id),
+      accepted,
+    },
     inventory: [...s.inventory.filter((i) => !consumed.has(i.id)), ...returns],
     projects: s.projects.map((order) => releaseSource(order, consumed)),
   }
