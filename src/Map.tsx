@@ -6,6 +6,7 @@ import { bounds, outline, svgPath, usableBoundary } from './contours'
 import { millimeters as mm } from './Measures'
 import { labelFrame } from './labelFrame'
 import { pos } from './Workshop'
+import { minZoom, useDrawingZoom } from './useWheelZoom'
 
 export type MapStyle = 'editor' | 'summary' | 'receipt'
 interface DrawingProps {
@@ -21,7 +22,7 @@ interface DrawingProps {
   svgRef?: React.RefObject<SVGSVGElement>
   onPiece?: (e: React.PointerEvent<SVGGElement>, p: PlacedPart) => void
   onRegion?: (index: number) => void
-  ghost?: (PlacedPart & { valid: boolean; guide?: SnapGuide | null }) | null
+  ghost?: (PlacedPart & { valid: boolean; guides: SnapGuide[] }) | null
   overlay?: React.ReactNode
   interaction?: React.ReactNode
   windowBox?: number[]
@@ -363,20 +364,73 @@ export function Drawing({
         </g>
       )}
       {interaction}
-      {ghost?.guide && (
-        <line
-          data-snap-guide=""
-          x1={ghost.guide.start[0]}
-          y1={ghost.guide.start[1]}
-          x2={ghost.guide.end[0]}
-          y2={ghost.guide.end[1]}
-          stroke="#cc2880"
-          strokeWidth="3"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-          pointerEvents="none"
-        />
-      )}
+      {ghost && <SnapGuides guides={ghost.guides} />}
     </svg>
+  )
+}
+
+export function SnapGuides({ guides }: { guides: SnapGuide[] }) {
+  const dots = guides
+    .flatMap((g) => g.touches)
+    .map(([x, y]) => 'M' + x + ' ' + y + 'h0')
+    .join('')
+  return (
+    <g pointerEvents="none" stroke="#cc2880" strokeWidth="3" strokeLinecap="round">
+      {guides.map(({ start, end }, i) => (
+        <line
+          key={i}
+          data-snap-guide=""
+          x1={start[0]}
+          y1={start[1]}
+          x2={end[0]}
+          y2={end[1]}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+      {dots && (
+        <>
+          <path d={dots} stroke="white" strokeWidth="9" vectorEffect="non-scaling-stroke" />
+          <path d={dots} strokeWidth="6" vectorEffect="non-scaling-stroke" data-snap-contacts="" />
+        </>
+      )}
+    </g>
+  )
+}
+
+export function MapPreview({ s, b, returns }: Pick<DrawingProps, 's' | 'b' | 'returns'>) {
+  const pad = Math.max(b.w, b.h) * 0.002
+  const { svg, camera, panEvents, zoom, changeZoom, reset } = useDrawingZoom(b.w, b.h, [pad, pad])
+  return (
+    <>
+      <div className="previewScale">
+        <button
+          aria-label="Уменьшить карту"
+          disabled={zoom <= minZoom}
+          onClick={() => changeZoom(zoom / 1.5)}
+        >
+          −
+        </button>
+        <span>{Math.round(zoom * 100)}%</span>
+        <button
+          aria-label="Приблизить карту"
+          disabled={zoom >= 16}
+          onClick={() => changeZoom(zoom * 1.5)}
+        >
+          +
+        </button>
+        <button onClick={reset}>Вписать</button>
+      </div>
+      <div className="previewCanvas" {...panEvents}>
+        <Drawing
+          s={s}
+          b={b}
+          returns={returns}
+          tone="summary"
+          labels
+          svgRef={svg}
+          windowBox={camera}
+        />
+      </div>
+    </>
   )
 }

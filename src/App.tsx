@@ -22,6 +22,7 @@ type ViewDrag = {
   tilt: number
 }
 type Pointer = React.PointerEvent<Element>
+import { useWheelZoom, clampZoom } from './useWheelZoom'
 import { LiveRotation } from './LiveRotation'
 import { layoutKey } from './manualRotation'
 import { compactLeft } from './compactContours'
@@ -65,7 +66,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { bar, dims } from './model'
-import { Drawing } from './Map'
+import { Drawing, MapPreview } from './Map'
 import { Add } from './Import'
 import { presets, modeHint, chooseBlank, selectStock } from './stockModes'
 import {
@@ -223,9 +224,7 @@ export default function App() {
     [tool, Tool] = useState('piece'),
     [angle, Angle] = useState(28),
     [tilt, Tilt] = useState(36),
-    [ghost, Ghost] = useState<(PlacedPart & { valid: boolean; guide: SnapGuide | null }) | null>(
-      null,
-    ),
+    [ghost, Ghost] = useState<(PlacedPart & { valid: boolean; guides: SnapGuide[] }) | null>(null),
     [notice, Notice] = useState('')
   useEffect(() => {
     if (!notice) return
@@ -243,6 +242,22 @@ export default function App() {
     svg = useRef<SVGSVGElement>(null),
     viewport = useRef<HTMLDivElement>(null),
     serial = useRef(localStorage.getItem(key))
+  useWheelZoom(
+    viewport,
+    (event, factor) => {
+      const surface = viewport.current?.querySelector(three ? '.orbitScene .drawing' : '.stage')
+      if (!surface || drag.current || event.buttons) return
+      const next = clampZoom(zoom * factor, 6)
+      if (next === zoom) return
+      const bounds = surface.getBoundingClientRect()
+      // 2D uses a CSS transform. The orbit camera pans inside its SVG viewBox.
+      const dx = event.clientX - bounds.left - bounds.width / 2 - (three ? pan[0] : 0)
+      const dy = event.clientY - bounds.top - bounds.height / 2 - (three ? pan[1] : 0)
+      Y([pan[0] + dx * (1 - next / zoom), pan[1] + dy * (1 - next / zoom)])
+      Z(next)
+    },
+    editor && !catalog && !s.completed,
+  )
   function navigate(open: boolean) {
     Catalog(false)
     if (location.hash !== (open ? '#editor' : '#order'))
@@ -549,7 +564,12 @@ export default function App() {
           : null
     if (!mode) return
     e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
+    // Keep an edge tap and the orbit drag on the same SVG. Capturing on
+    // the parent would retarget pointerup before the edge can be selected.
+    const surface =
+      mode === 'orbit' && e.target instanceof SVGElement ? e.target.closest('svg') : null
+    const receiver = surface || e.currentTarget
+    receiver.setPointerCapture(e.pointerId)
     drag.current = { mode, x: e.clientX, y: e.clientY, pan, angle, tilt }
   }
   function position(e: Pointer, d: PieceDrag) {
@@ -561,8 +581,8 @@ export default function App() {
     const d = drag.current
     if (!d || !board) return
     if (d.mode === 'piece') {
-      const { piece, guide, valid } = position(e, d)
-      Ghost({ ...piece, guide, valid })
+      const { piece, guides, valid } = position(e, d)
+      Ghost({ ...piece, guides, valid })
       return
     }
     const dx = e.clientX - d.x,
@@ -696,9 +716,9 @@ export default function App() {
         />
       )}
       <i />
-      <Icon icon={Minus} title="Уменьшить" onClick={() => Z(Math.max(0.3, zoom / 1.25))} />
+      <Icon icon={Minus} title="Уменьшить" onClick={() => Z(clampZoom(zoom / 1.25, 6))} />
       <span className="mono">{Math.round(zoom * 100)}%</span>
-      <Icon icon={Plus} title="Увеличить" onClick={() => Z(Math.min(6, zoom * 1.25))} />
+      <Icon icon={Plus} title="Увеличить" onClick={() => Z(clampZoom(zoom * 1.25, 6))} />
       <Icon icon={Maximize} title="Вписать в экран" onClick={fit} />
       <i />
       <Icon
@@ -1139,15 +1159,25 @@ export default function App() {
                   <div
                     className="stage"
                     style={{
-                      transform: 'translate(' + pan[0] + 'px,' + pan[1] + 'px) scale(' + zoom + ')',
+                      transform: three
+                        ? undefined
+                        : 'translate(' + pan[0] + 'px,' + pan[1] + 'px) scale(' + zoom + ')',
                     }}
                   >
                     {three ? (
                       <Orbit
+                        key={board.id}
+                        canPick={tool === 'orbit'}
+                        fitView={() => {
+                          Z(1)
+                          Y([0, 0])
+                        }}
                         s={view}
                         b={board}
                         angle={angle}
                         tilt={tilt}
+                        zoom={zoom}
+                        pan={pan}
                         labels={labels}
                         active={selectedPart}
                         select={A}
@@ -1418,12 +1448,11 @@ export default function App() {
                 ))}
               </select>
               {board && (
-                <Drawing
+                <MapPreview
+                  key={board.id}
                   s={view}
                   b={board}
-                  tone="summary"
                   returns={calc.returnsByBoard?.[board.id]}
-                  labels
                 />
               )}
             </>

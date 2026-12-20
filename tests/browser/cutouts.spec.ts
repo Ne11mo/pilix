@@ -19,7 +19,7 @@ async function drawPolygon(page: Page, svg: Locator, points: number[][]) {
   }
 }
 
-test('Векторный режим приёмки вырезает из выбранного материала', async ({ page }) => {
+async function openVector(page: Page) {
   await page.goto('/')
   const fixture = {
     ...sample,
@@ -39,6 +39,10 @@ test('Векторный режим приёмки вырезает из выб�
   await button(page, 'Завершить заказ').click()
   await button(page, 'Изменить форму остатка').click()
   await button(page, 'Векторный режим').click()
+}
+
+test('Векторный режим приёмки вырезает из выбранного материала', async ({ page }) => {
+  await openVector(page)
   const cut = button(page, 'Нарисовать вырез на контуре')
   await expect(cut).toBeEnabled()
   await cut.click()
@@ -106,4 +110,58 @@ test('Сквозной вырез на выбранном собственном
   expect(pieces[1].w).toBeCloseTo(177, 0)
   expect(pieces[0].h).toBe(400)
   expect(pieces[1].h).toBe(400)
+})
+
+test('Точки на рёбрах остатка и отверстия можно сразу тянуть, отменять и сохранять', async ({
+  page,
+}) => {
+  await openVector(page)
+  const svg = page.locator('.vectorCanvas')
+  const nodes = svg.locator('[data-node]')
+  await svg.scrollIntoViewIfNeeded()
+  const at = (x: number, y: number) =>
+    svg.evaluate(
+      (el, [x, y]) => {
+        const point = new DOMPoint(x, y).matrixTransform((el as SVGSVGElement).getScreenCTM()!)
+        return { x: point.x, y: point.y }
+      },
+      [x, y],
+    )
+  const p = await at(440, 692)
+  await page.mouse.move(p.x, p.y)
+  await expect(svg.locator('[data-edge-preview]')).toBeVisible()
+  await page.mouse.click(p.x, p.y)
+  const node = svg.locator('[data-node][cy="692"]')
+  await expect(node).toHaveCount(3)
+  const n = await nodes.count()
+  await page.mouse.click(p.x, p.y)
+  await expect(nodes).toHaveCount(n)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  const q = await at(440, 580)
+  await page.mouse.move(q.x, q.y, { steps: 5 })
+  await page.mouse.up()
+  await expect(svg.locator('[data-vector-edges]')).toHaveAttribute('d', /440 580/)
+  await button(page, 'Отменить шаг').click()
+  await expect(svg.locator('[data-vector-edges]')).toHaveAttribute('d', /440 692/)
+  await button(page, 'Нарисовать вырез на контуре').click()
+  await drawPolygon(page, svg, [
+    [300, 300],
+    [600, 300],
+    [600, 500],
+    [300, 500],
+  ])
+  await button(page, 'Вырезать выделенное').click()
+  const outer = await at(450, 297)
+  const inner = await at(450, 340)
+  await page.mouse.move(outer.x, outer.y)
+  await page.mouse.down()
+  await page.mouse.move(inner.x, inner.y, { steps: 6 })
+  await page.mouse.up()
+  await expect(svg.locator('[data-vector-edges]')).toHaveAttribute('d', /450 340/)
+  await button(page, 'Принять векторную область').click()
+  await button(page, 'Изменить форму остатка').click()
+  await button(page, 'Векторный режим').click()
+  await expect(svg.locator('[data-vector-edges]')).toHaveAttribute('d', /450 340/)
+  await expect(svg.locator('[data-vector-edges]')).toHaveAttribute('d', /440 692/)
 })

@@ -9,19 +9,75 @@
   flex: 1;
   min-height: 0;
 }
+.orbitScene [data-active-edge] {
+  color: #155e9d;
+}
+.orbitScene [data-preview='true'] {
+  color: #bd2166;
+}
 .orbitEdgeSelect {
   display: flex;
   align-items: center;
-  align-self: center;
-  gap: 6px;
-  max-width: 100%;
+  gap: 14px;
+  z-index: 3;
+  position: relative;
   color: var(--sub);
-  font-size: 12px;
+  font-size: 13px;
+  cursor: default;
 }
-.orbitEdgeSelect select {
-  width: auto;
-  max-width: 65%;
-  font-size: 12px;
+.orbitEdgeSelect button {
+  justify-content: flex-start;
+  flex-shrink: 0;
+  width: min(316px, 100%);
+  color: var(--ink);
+  font-size: 13px;
+}
+.orbitEdgeSelect button span {
+  margin-right: auto;
+}
+.orbitEdgeSelect button[aria-expanded='true'] {
+  border-color: var(--focus);
+}
+.orbitEdgeSelect strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+  white-space: nowrap;
+}
+.edgeMenu {
+  position: fixed;
+  z-index: 4;
+
+  overflow: auto;
+  padding: 4px;
+  overscroll-behavior: contain;
+  box-shadow: 0 6px 20px #1529341c;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  touch-action: pan-y;
+}
+.edgeMenu [role='option'] {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 16px 1fr auto;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+.edgeMenu [aria-selected='true'] {
+  color: var(--link);
+  font-weight: 600;
+}
+.edgeMenu .edgeActive {
+  background: var(--selected);
+}
+@media (max-width: 1000px) {
+  .edgeHint {
+    display: none;
+  }
 }
 .orbitDimension line {
   stroke: var(--ink);
@@ -39,4 +95,21 @@
   stroke-linejoin: round;
   font-family: var(--mono);
   font-weight: 650;
+}
+
+.edgeOverview {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  flex-direction: column;
+  gap: 2px;
+  width: clamp(112px, 18%, 172px);
+  padding: 6px;
+  font-size: 12px;
+  color: var(--link);
+  box-shadow: 0 2px 6px #1c364510;
+}
+.edgeOverview svg {
+  width: 100%;
+  height: clamp(48px, 10dvh, 90px);
 }

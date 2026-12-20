@@ -11,6 +11,7 @@ import type {
 } from './types'
 import { errorMessage } from './types'
 import type { ReceiptPiece } from './editorGeometry'
+import { useDrawingZoom, minZoom } from './useWheelZoom'
 import { Vector } from './Vector'
 import { useAreaSelection, AreaOverlay, AreaControls } from './AreaSelection'
 import { area, combine, minSize, remnants, normalized, svgPath, outline } from './contours'
@@ -221,8 +222,7 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
   }
   function choose(i: number) {
     I(i)
-    C(null)
-    Z(1)
+    resetView()
     E('')
     Hand(false)
   }
@@ -230,55 +230,22 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
   const pattern = React.useId().replace(/:/g, '')
   const cut = useAreaSelection(),
     [exclude, Exclude] = useState(false)
-  const [zoom, Z] = useState(1),
-    [center, C] = useState<Point | null>(null),
-    [hand, Hand] = useState(false),
-    pan = useRef<{ x: number; y: number; mid: Point; scale: number } | null>(null)
-
+  const [hand, Hand] = useState(false)
   const b = boards[index],
     long = bar(s),
-    view = { ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour },
-    svg = useRef<SVGSVGElement>(null)
-  const pad = Math.max(b.w, b.h) * 0.008,
-    mid: Point = center || [b.w / 2, b.h / 2],
-    vw = (b.w + 2 * pad) / zoom,
-    vh = (b.h + 2 * pad) / zoom
-  const camera: [number, number, number, number] = [mid[0] - vw / 2, mid[1] - vh / 2, vw, vh]
+    view = { ...s, w: b.w, h: b.h, disc: b.disc, boundary: b.contour }
+  const pad = Math.max(b.w, b.h) * 0.008
+  const {
+    svg,
+    zoom,
+    camera,
+    reset: resetView,
+    changeZoom,
+    panEvents,
+  } = useDrawingZoom(b.w, b.h, [pad, pad], !vector)
+  const [, , vw, vh] = camera
   const material = useMemo(() => remnants(s, b), [s, b])
-  function toPoint(e: { clientX: number; clientY: number }): Point {
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      svg.current!.getScreenCTM()!.inverse(),
-    )
-    return [p.x, p.y]
-  }
-  function changeZoom(next: number, p = mid) {
-    const z = Math.max(1, Math.min(16, next))
-    C(z === 1 ? null : [p[0] + ((mid[0] - p[0]) * zoom) / z, p[1] + ((mid[1] - p[1]) * zoom) / z])
-    Z(z)
-  }
-  const mapElement = useRef<HTMLDivElement>(null),
-    wheelAction = useRef<((e: WheelEvent) => void) | null>(null)
-  wheelAction.current = (e) => {
-    e.preventDefault()
-    changeZoom(zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), toPoint(e))
-  }
-  useEffect(() => {
-    const node = mapElement.current
-    if (!node) return
-    const wheel = (e: WheelEvent) => wheelAction.current?.(e)
-    node.addEventListener('wheel', wheel, { passive: false })
-    return () => node.removeEventListener('wheel', wheel)
-  }, [vector])
-  function panStart(e: React.PointerEvent<HTMLDivElement>) {
-    if (!hand) return
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    pan.current = { x: e.clientX, y: e.clientY, mid, scale: svg.current!.getScreenCTM()!.a }
-  }
-  function panMove(e: React.PointerEvent<HTMLDivElement>) {
-    const d = pan.current
-    if (d) C([d.mid[0] - (e.clientX - d.x) / d.scale, d.mid[1] - (e.clientY - d.y) / d.scale])
-  }
+  const mapElement = useRef<HTMLDivElement>(null)
   function customArea(region: Paths) {
     try {
       const next = editReceiptSelection(
@@ -523,7 +490,7 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
       label: 'Векторный режим',
       icon: PenTool,
       description:
-        'Отредактируйте вершины, дуги и отверстия. Готовый контур заменит выбор на этой заготовке.',
+        'Нажмите на ребро, чтобы добавить точку. Перетащите её, чтобы изменить форму остатка или отверстия. Готовый контур заменит выбор на этой заготовке.',
       action: () => {
         Exclude(false)
         VectorMode(true)
@@ -599,7 +566,7 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
                   <button
                     className="icon"
                     aria-label="Уменьшить карту остатков"
-                    disabled={zoom <= 1}
+                    disabled={zoom <= minZoom}
                     onClick={() => changeZoom(zoom / 1.5)}
                   >
                     <Minus size={16} />
@@ -613,12 +580,7 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
                   >
                     <Plus size={16} />
                   </button>
-                  <button
-                    className="icon"
-                    title="Вписать"
-                    aria-label="Вписать"
-                    onClick={() => changeZoom(1)}
-                  >
+                  <button className="icon" title="Вписать" aria-label="Вписать" onClick={resetView}>
                     <Scan size={16} />
                   </button>
                 </div>
@@ -643,10 +605,7 @@ export function Receipt({ s, boards, initialIndex, returnsByBoard, commit, close
                     cursor: hand ? 'grab' : editing ? 'crosshair' : 'pointer',
                   }}
                   onClick={draw}
-                  onPointerDown={panStart}
-                  onPointerMove={panMove}
-                  onPointerUp={() => (pan.current = null)}
-                  onPointerCancel={() => (pan.current = null)}
+                  {...(hand ? panEvents : {})}
                 >
                   <Drawing
                     s={view}

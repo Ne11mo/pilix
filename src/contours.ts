@@ -25,8 +25,15 @@ const integer = (paths: Paths) =>
 const decimal = (paths: C.Paths): Paths =>
   paths.map((r) => r.map(({ X, Y }) => [X / scale, Y / scale]))
 const fill = C.PolyFillType.pftNonZero
-export function combine(a: Paths, b: Paths = [], op: Operation = 'union', even = false): Paths {
+export function combine(
+  a: Paths,
+  b: Paths = [],
+  op: Operation = 'union',
+  even = false,
+  preserveVertices = false,
+): Paths {
   const clip = new C.Clipper()
+  clip.PreserveCollinear = preserveVertices
   clip.AddPaths(integer(a), C.PolyType.ptSubject, true)
   clip.AddPaths(integer(b), C.PolyType.ptClip, true)
   const result: C.Paths = []
@@ -143,9 +150,10 @@ function makeOutline(p: OutlineShape): Paths {
     )
   return p.disc || p.circle || p.shape === 'Круг' ? oval(x, y, w, h) : box(x, y, w, h)
 }
-export function components(paths: Paths): Paths[] {
+export function components(paths: Paths, preserveVertices = false): Paths[] {
   const tree = new C.PolyTree(),
     clip = new C.Clipper()
+  clip.PreserveCollinear = preserveVertices
   clip.AddPaths(integer(paths), C.PolyType.ptSubject, true)
   clip.Execute(1, tree, fill, fill)
   const out: Paths[] = []

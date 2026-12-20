@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Board, CalculationInput, PlacedPart, ReturnContours } from './types'
-import { Drawing } from './Map'
+import { Drawing, SnapGuides } from './Map'
 import { area, outline, svgPath } from './contours'
 import { snapPiece, snapRadius } from './snapPiece'
 import { bar } from './model'
@@ -154,6 +154,7 @@ export function BoardCanvas({
     <svg
       ref={svg}
       className="drawing"
+      role="img"
       aria-label="Общая карта заготовок"
       viewBox={`0 0 ${layout.width} ${layout.height}`}
       onPointerMove={(e) => {
@@ -217,19 +218,10 @@ export function BoardCanvas({
           vectorEffect="non-scaling-stroke"
         />
       )}
-      {preview?.tile && preview.snap?.guide && (
-        <line
-          transform={`translate(${preview.tile.x} ${preview.tile.y})`}
-          x1={preview.snap.guide.start[0]}
-          y1={preview.snap.guide.start[1]}
-          x2={preview.snap.guide.end[0]}
-          y2={preview.snap.guide.end[1]}
-          data-snap-guide=""
-          pointerEvents="none"
-          stroke="#cc2880"
-          strokeWidth="3"
-          vectorEffect="non-scaling-stroke"
-        />
+      {preview?.tile && preview.snap && (
+        <g transform={`translate(${preview.tile.x} ${preview.tile.y})`}>
+          <SnapGuides guides={preview.snap.guides} />
+        </g>
       )}
     </svg>
   )

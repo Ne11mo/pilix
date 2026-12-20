@@ -416,9 +416,26 @@ dialog.historyDialog {
 .historyDialog select {
   width: auto;
 }
-.historyDialog .drawing {
-  height: 66dvh;
+.historyDialog .previewScale {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 4px 12px;
+  vertical-align: middle;
+  font-size: 13px;
+}
+.previewScale span {
+  min-width: 46px;
+  text-align: center;
+}
+.previewCanvas {
   margin-top: 12px;
+  height: 66dvh;
+  cursor: grab;
+  touch-action: none;
+}
+.previewCanvas:active {
+  cursor: grabbing;
 }
 dialog.widePanel {
   width: min(920px, 94vw);
@@ -831,6 +848,16 @@ details[open] > summary > svg:last-child {
   border: 1px solid var(--line);
   border-radius: 6px;
   user-select: none;
+}
+.turnPanel[data-below] {
+  top: auto;
+  bottom: 52px;
+  max-height: calc(100% - 60px);
+  overflow: auto;
+}
+.turnPanel[data-left] {
+  right: auto;
+  left: 10px;
 }
 .turnPanel label {
   display: flex;

@@ -3,7 +3,7 @@ import { errorMessage } from './types'
 import type { OutlineShape } from './contours'
 import { SizeTag, measureText, extentText } from './Measures'
 import { useAreaSelection, AreaOverlay, AreaControls } from './AreaSelection'
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   area,
   bounds,
@@ -17,6 +17,8 @@ import {
   signed,
   svgPath,
 } from './contours'
+import { useDrawingZoom, minZoom, svgPoint } from './useWheelZoom'
+import { nearestEdge } from './editorGeometry'
 import { readSVG } from './vectorImport'
 import { readCADFile } from './cadImport'
 import { Scissors } from 'lucide-react'
@@ -31,6 +33,7 @@ interface Drag {
   start: Point
   bb: Rect
   degrees?: number
+  inserted?: Paths
 }
 type VectorShape = Rect & { contour: Paths; shape: 'Контур' }
 interface VectorProps {
@@ -43,6 +46,9 @@ interface VectorProps {
   apply: (shape: VectorShape) => void | Promise<void>
   cancel?: () => void
 }
+// A newly split straight edge has a collinear vertex until the user drags it.
+const editPaths = (a: Paths, b: Paths = [], op: 'difference' | 'union' = 'union') =>
+  combine(a, b, op, false, true)
 const pathAt = (paths: Paths, i: number, fn: (point: Point, index: number) => Point) =>
   paths.map((r, j) => (i === j ? r.map(fn) : r))
 export function Vector({
@@ -57,9 +63,9 @@ export function Vector({
 }: VectorProps) {
   const [paths, Paths] = useState<Paths>(() =>
     initialPaths
-      ? combine(initialPaths)
+      ? editPaths(initialPaths)
       : initial
-        ? combine(outline({ ...initial, x: 0, y: 0 }))
+        ? editPaths(outline({ ...initial, x: 0, y: 0 }))
         : [],
   )
   const [saving, setSaving] = useState(false)
@@ -70,18 +76,25 @@ export function Vector({
     [err, E] = useState('')
   const [width, W] = useState(boardView?.w || Number(initial?.w) || 500),
     [height, H] = useState(boardView?.h || Number(initial?.h) || 350)
-  const [lens, Lens] = useState(1),
-    [pan, Pan] = useState<Point>([0, 0]),
-    [hand, Hand] = useState(false),
-    handDrag = useRef<{ x: number; y: number; pan: Point; scale: number } | null>(null)
-  const vw = (width * 1.16) / lens,
-    vh = (height * 1.16) / lens,
-    camera: [number, number, number, number] = [
-      (width - vw) / 2 + pan[0],
-      (height - vh) / 2 + pan[1],
-      vw,
-      vh,
-    ]
+  const [hand, Hand] = useState(false)
+  const {
+    svg: ref,
+    zoom: lens,
+    camera,
+    reset,
+    changeZoom,
+    panEvents,
+  } = useDrawingZoom(width, height, [width * 0.08, height * 0.08])
+  const [, , vw, vh] = camera
+  const [canvas, resize] = useState<Point>([840, 420])
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width: w, height: h } = entry.contentRect
+      if (w > 0 && h > 0) resize([w, h])
+    })
+    observer.observe(ref.current!)
+    return () => observer.disconnect()
+  }, [ref])
   const [selected, Select] = useState<number | null>(null),
     [preview, Preview] = useState<Paths | null>(null),
     [cursor, Cursor] = useState<Point | null>(null)
@@ -89,31 +102,32 @@ export function Vector({
     [dimB, DB] = useState('')
   const cut = useAreaSelection(cutOnly),
     [turn, Turn] = useState('0')
-  const ref = useRef<SVGSVGElement>(null),
-    drag = useRef<Drag | null>(null),
+  const drag = useRef<Drag | null>(null),
     frame = useRef(0)
-  const groups = useMemo(() => components(paths), [paths])
+  const groups = useMemo(() => components(paths, true), [paths])
+  const [marker, mark] = useState<Point | null>(null)
+  const [activeNode, setActiveNode] = useState<number | null>(null)
   const displayed = preview || paths
   const round = (n: number) => Math.round(n * 100) / 100
-  function save(next: Paths) {
+  function save(next: Paths, ring: number | null = null, node: number | null = null) {
     Hist((h) => [...h.slice(-29), paths])
     Paths(next)
     Points([])
     Preview(null)
     Cursor(null)
-    Select(null)
+    Select(ring)
+    setActiveNode(node)
+    mark(null)
     E('')
   }
   function append(r: Paths) {
     const region = combine(r, [], 'union', true)
     if (op === 'difference') cutRegion(region)
-    else save(combine(paths, region))
+    else save(editPaths(paths, region))
   }
   function coord(e: React.PointerEvent<SVGElement>): Point {
-    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      ref.current!.getScreenCTM()!.inverse(),
-    )
-    return [round(pt.x), round(pt.y)]
+    const [x, y] = svgPoint(ref.current!, e)
+    return [round(x), round(y)]
   }
   function snapped(q: Point) {
     const tolerance = 7 / ref.current!.getScreenCTM()!.a
@@ -195,11 +209,13 @@ export function Vector({
     idx: number | null = null,
     indices = [ring],
   ) {
-    if (tool !== 'Выбрать') return
+    if (tool !== 'Выбрать' || e.button !== 0 || drag.current) return
     e.stopPropagation()
+    mark(null)
+    setActiveNode(idx)
     Select(ring)
     ref.current!.setPointerCapture(e.pointerId)
-    drag.current = {
+    const gesture: Drag = {
       ring,
       action,
       idx,
@@ -207,6 +223,34 @@ export function Vector({
       start: coord(e),
       bb: bounds(indices.map((i) => paths[i])),
     }
+    drag.current = gesture
+    return gesture
+  }
+  function edgeAt(e: React.PointerEvent<SVGPathElement>) {
+    const scale = ref.current!.getScreenCTM()!.a
+    const hit = nearestEdge(paths, coord(e), 7 / scale)
+    if (!hit) return null
+    const { ring, index, point } = hit
+    const r = paths[ring]
+    // A click near an existing node should grab it, not leave a sliver.
+    const next = (index + 1) % r.length
+    const distance = (i: number) => Math.hypot(r[i][0] - point[0], r[i][1] - point[1])
+    const near = distance(index) < distance(next) ? index : next
+    const existing = distance(near) <= Math.max(0.01, 4 / scale)
+    return { ring, idx: existing ? near : index + 1, point: existing ? r[near] : point, existing }
+  }
+  function splitEdge(e: React.PointerEvent<SVGPathElement>) {
+    const hit = edgeAt(e)
+    if (!hit || e.button !== 0 || drag.current) return
+    const { ring, idx, point, existing } = hit
+    const gesture = begin(e, ring, 'node', idx)
+    if (existing || !gesture) return
+    const inserted = paths.slice()
+    const r = paths[ring].slice()
+    r.splice(idx, 0, [round(point[0]), round(point[1])])
+    inserted[ring] = r
+    gesture.inserted = inserted
+    Preview(inserted)
   }
   function transform(d: Drag, q: Point): Paths {
     const [dx, dy] = q.map((v, i) => v - d.start[i])
@@ -224,7 +268,8 @@ export function Vector({
           : r,
       )
     }
-    if (d.action === 'node') return pathAt(paths, d.ring, (p, j) => (j === d.idx ? q : p))
+    if (d.action === 'node')
+      return pathAt(d.inserted || paths, d.ring, (p, j) => (j === d.idx ? q : p))
     if (d.action === 'move')
       return paths.map((r, i) =>
         d.indices.includes(i) ? r.map(([x, y]) => [round(x + dx), round(y + dy)]) : r,
@@ -245,9 +290,15 @@ export function Vector({
     cancelAnimationFrame(frame.current)
     frame.current = requestAnimationFrame(() => {
       if (d && drag.current === d) {
-        Preview(transform(d, q))
+        Preview(d.inserted && !dragged(d, q) ? d.inserted : transform(d, q))
       } else if (points.length) Cursor(snapped(q))
     })
+  }
+  function dragged(d: Drag, q: Point) {
+    return (
+      Math.hypot(q[0] - d.start[0], q[1] - d.start[1]) >
+      (d.action === 'node' ? 2 / ref.current!.getScreenCTM()!.a : 0.015)
+    )
   }
   function end(e: React.PointerEvent<SVGSVGElement>) {
     const d = drag.current
@@ -255,22 +306,34 @@ export function Vector({
     cancelAnimationFrame(frame.current)
     if (!d) return
     const q = coord(e)
-    if (Math.hypot(q[0] - d.start[0], q[1] - d.start[1]) > 0.015) {
+    if (dragged(d, q)) {
       const edited = transform(d, q)
       const next =
         signed(paths[d.ring]) < 0
-          ? combine(
+          ? editPaths(
               paths.filter((_, i) => i !== d.ring),
               [edited[d.ring]],
               'difference',
             )
-          : combine(edited)
-      if (next.length) save(next)
-      else {
+          : editPaths(edited)
+      if (next.length) {
+        const i =
+          d.action === 'node'
+            ? next.findIndex((r) => r.some(([x, y]) => x === q[0] && y === q[1]))
+            : -1
+        if (i >= 0)
+          save(
+            next,
+            i,
+            next[i].findIndex(([x, y]) => x === q[0] && y === q[1]),
+          )
+        else save(next)
+      } else {
         Preview(null)
         E('Изменение убирает весь материал.')
       }
-    } else Preview(null)
+    } else if (d.inserted) save(d.inserted, d.ring, d.idx)
+    else Preview(null)
   }
   const ringIndex = (r: Point[]) =>
     paths.findIndex(
@@ -296,9 +359,9 @@ export function Vector({
   const ring = selected === null ? undefined : displayed[selected],
     extreme = ring ? extrema(ring) : new Set(),
     bb = selected !== null && ring && bounds(indices(selected).map((i) => displayed[i])),
-    rad = Math.max(width, height) / 105
+    rad = 7.5 * Math.max(vw / canvas[0], vh / canvas[1])
   function cutRegion(region: Paths) {
-    const result = combine(paths, grow(region, kerf), 'difference')
+    const result = editPaths(paths, grow(region, kerf), 'difference')
     if (Math.abs(area(paths) - area(result)) < 0.01) {
       E('Выделите участок с материалом.')
       return
@@ -327,12 +390,12 @@ export function Vector({
     )
     const next =
       signed(paths[selected]) < 0
-        ? combine(
+        ? editPaths(
             paths.filter((_, i) => i !== selected),
             [rotated[selected]],
             'difference',
           )
-        : combine(rotated)
+        : editPaths(rotated)
     if (next.length) save(next)
     Turn('0')
   }
@@ -406,7 +469,7 @@ export function Vector({
       )}
       <p hidden={cut.active || cutOnly}>
         {tool === 'Выбрать'
-          ? 'Потяните за заливку, чтобы переместить фигуру. Узлы изменяют контур, квадратная ручка — размер. Пунктиром показаны редактируемые отверстия.'
+          ? 'Нажмите на ребро, чтобы добавить точку. Тяните за точку, чтобы изменить контур, за заливку — чтобы переместить фигуру.'
           : tool === 'Окружность'
             ? 'Укажите центр, затем точку на окружности.'
             : tool === 'Многоугольник'
@@ -417,8 +480,8 @@ export function Vector({
         <button
           type="button"
           aria-label="Уменьшить векторную карту"
-          disabled={lens <= 1}
-          onClick={() => Lens(Math.max(1, lens / 1.5))}
+          disabled={lens <= minZoom}
+          onClick={() => changeZoom(lens / 1.5)}
         >
           −
         </button>
@@ -427,52 +490,22 @@ export function Vector({
           type="button"
           aria-label="Увеличить векторную карту"
           disabled={lens >= 16}
-          onClick={() => Lens(Math.min(16, lens * 1.5))}
+          onClick={() => changeZoom(lens * 1.5)}
         >
           +
         </button>
         <button type="button" aria-pressed={hand} onClick={() => Hand(!hand)}>
           Рука
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            Lens(1)
-            Pan([0, 0])
-          }}
-        >
+        <button type="button" onClick={reset}>
           Вписать
         </button>
       </div>
       <svg
         ref={ref}
         className="vectorCanvas"
-        onPointerDownCapture={(e) => {
-          if (!hand) return
-          e.stopPropagation()
-          e.preventDefault()
-          ref.current!.setPointerCapture(e.pointerId)
-          handDrag.current = {
-            x: e.clientX,
-            y: e.clientY,
-            pan,
-            scale: ref.current!.getScreenCTM()!.a,
-          }
-        }}
-        onPointerMoveCapture={(e) => {
-          if (!hand) return
-          e.stopPropagation()
-          const d = handDrag.current
-          if (d)
-            Pan([d.pan[0] - (e.clientX - d.x) / d.scale, d.pan[1] - (e.clientY - d.y) / d.scale])
-        }}
-        onPointerUpCapture={(e) => {
-          if (hand) {
-            e.stopPropagation()
-            handDrag.current = null
-          }
-        }}
-        style={{ touchAction: 'none' }}
+        {...(hand ? panEvents : {})}
+        style={{ touchAction: 'none', cursor: hand ? 'grab' : undefined }}
         viewBox={camera.join(' ')}
         onPointerDown={cutOnly ? undefined : down}
         onPointerMove={move}
@@ -503,6 +536,8 @@ export function Vector({
           pointerEvents="none"
         />
         {!cutOnly &&
+          !hand &&
+          !cut.active &&
           tool === 'Выбрать' &&
           !preview &&
           groups.map((g, i) => (
@@ -528,7 +563,37 @@ export function Vector({
               ))}
             </g>
           ))}
-        {tool === 'Выбрать' && selected !== null && bb && ring && (
+        {!cutOnly && !cut.active && !hand && tool === 'Выбрать' && !preview && (
+          <>
+            <path
+              data-vector-edges=""
+              d={svgPath(paths)}
+              fill="none"
+              stroke="transparent"
+              strokeWidth="12"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="stroke"
+              style={{ cursor: 'copy' }}
+              onPointerMove={(e) => mark(edgeAt(e)?.point ?? null)}
+              onPointerLeave={() => mark(null)}
+              onPointerDown={splitEdge}
+            />
+            {marker && (
+              <circle
+                data-edge-preview=""
+                cx={marker[0]}
+                cy={marker[1]}
+                r={rad * 0.68}
+                fill="#1765ad"
+                stroke="white"
+                strokeWidth="1.5"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+            )}
+          </>
+        )}
+        {!hand && !cut.active && tool === 'Выбрать' && selected !== null && bb && ring && (
           <g>
             <rect
               x={bb.x}
@@ -543,15 +608,19 @@ export function Vector({
             />
             {ring.map(
               ([x, y], j) =>
-                (extreme.has(j) || j % Math.max(1, Math.ceil(ring.length / 64)) === 0) && (
+                (j === activeNode ||
+                  extreme.has(j) ||
+                  j % Math.max(1, Math.ceil(ring.length / (64 * Math.max(lens, 1)))) === 0) && (
                   <circle
                     key={j}
                     data-node={j}
                     cx={x}
                     cy={y}
                     r={rad * 0.67}
-                    fill="white"
-                    stroke="#20577a"
+                    fill={j === activeNode ? '#1765ad' : 'white'}
+                    stroke={j === activeNode ? 'white' : '#20577a'}
+                    strokeWidth="1.5"
+                    vectorEffect="non-scaling-stroke"
                     onPointerDown={(e) => begin(e, selected, 'node', j)}
                   />
                 ),
@@ -710,8 +779,7 @@ export function Vector({
                 if (!boardView) {
                   W(Math.ceil(q.w))
                   H(Math.ceil(q.h))
-                  Lens(1)
-                  Pan([0, 0])
+                  reset()
                 }
                 Tool('Выбрать')
               } catch (ex) {

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { Paths } from '../src/types'
 import { area, box, combine, normalized, outline } from '../src/contours'
 import {
+  nearestEdge,
   parseExactAngle,
   sliderAngle,
   editReceiptSelection,
@@ -115,4 +116,42 @@ test('vector editing replaces every old selection on this board and clips to ava
   )
   assert.equal(next.filter((p) => p.board === 0).length, 1)
   assert.equal(area(outline(next.find((p) => p.board === 0)!)), 875)
+})
+
+test('Точка попадает на замыкающее ребро, наклонную сторону и границу отверстия', () => {
+  const shape: Paths = [
+    [
+      [0, 0],
+      [100, 0],
+      [100, 100],
+      [0, 100],
+    ],
+    [
+      [20, 20],
+      [20, 80],
+      [80, 80],
+    ],
+  ]
+  assert.deepEqual(nearestEdge(shape, [-2, 40], 4), { ring: 0, index: 3, point: [0, 40] })
+  assert.deepEqual(nearestEdge(shape, [43, 47], 4), { ring: 1, index: 2, point: [45, 45] })
+  assert.deepEqual(nearestEdge(shape, [22, 40], 4), { ring: 1, index: 0, point: [20, 40] })
+  assert.equal(nearestEdge(shape, [15, 55], 4), null)
+})
+
+test('Приёмка сохраняет добавленную вершину на прямой стороне', () => {
+  const drawing: Paths = [
+    [
+      [0, 0],
+      [50, 0],
+      [100, 0],
+      [100, 50],
+      [100, 100],
+      [50, 100],
+      [0, 100],
+      [0, 50],
+    ],
+  ]
+  const [piece] = editReceiptSelection([rectangle], [], 0, drawing, 'replace', 3)
+  assert.equal(outline(piece)[0].length, 8)
+  assert.equal(area(outline(piece)), 10000)
 })

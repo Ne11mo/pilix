@@ -11,9 +11,11 @@ type TurnProps = {
   close: () => void
   save: (p: PlacedPart) => void
 }
-import React, { useId, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Drawing } from './Map'
-import { snapPiece, snapRadius, type SnapGuide } from './snapPiece'
+import { quantity } from './Workshop'
+import { svgPoint } from './useWheelZoom'
+import { snapPiece, snapRadius } from './snapPiece'
 import { fits } from './geometry'
 import { outline, svgPath } from './contours'
 import { currentAngle, turnPiece } from './manualRotation'
@@ -31,17 +33,27 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
   const [text, setText] = useState(() => angleText(angle)),
     [showError, setShowError] = useState(false)
   const parsed = parseExactAngle(text)
-  const [guide, setGuide] = useState<SnapGuide | null>(null)
-  const piece = useMemo(() => turnPiece(p, angle, ...offset), [p, angle, offset])
-  const valid = useMemo(() => fits(s, piece, b.parts), [s, piece, b])
-  const cx = p.x + p.w / 2 + offset[0],
-    cy = p.y + p.h / 2 + offset[1],
+  const [reach, setReach] = useState(0)
+  const raw = useMemo(() => turnPiece(p, angle, ...offset), [p, angle, offset])
+  const { piece, valid, guides } = useMemo(
+    () =>
+      reach
+        ? snapPiece(s, raw, b.parts, reach)
+        : { piece: raw, guides: [], valid: fits(s, raw, b.parts) },
+    [s, raw, b.parts, reach],
+  )
+  // Keep the pivot of each gesture stable. The displayed handle and the
+  // saved contour both follow the correction, without accumulating it.
+  const shift: Point = [offset[0] + piece.x - raw.x, offset[1] + piece.y - raw.y]
+  const cx = p.x + p.w / 2 + shift[0],
+    cy = p.y + p.h / 2 + shift[1],
     fs = Math.max(b.w, b.h) * 0.016
   const radius = Math.min(Math.max(fs * 1.6, Math.min(p.w, p.h) * 0.38), Math.max(p.w, p.h) * 0.48)
   const rad = (angle * Math.PI) / 180,
     hx = cx + radius * Math.cos(rad),
     hy = cy + radius * Math.sin(rad)
   function setAngle(value: number) {
+    if (value !== angle) setReach(snapRadius(svg.current))
     A(value)
     setText(angleText(value))
     setShowError(false)
@@ -50,7 +62,10 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
     setText(value)
     setShowError(false)
     const next = parseExactAngle(value)
-    if (next !== null) A(next)
+    if (next !== null && next !== angle) {
+      setReach(snapRadius(svg.current))
+      A(next)
+    }
   }
   function finishEntry() {
     if (parsed === null) {
@@ -59,44 +74,73 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
     }
     setAngle(parsed)
   }
-  function xy(e: Gesture): Point {
-    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      svg.current!.getScreenCTM()!.inverse(),
-    )
-    return [q.x, q.y]
-  }
   function down(e: Gesture, mode: 'turn' | 'move') {
+    if (!e.isPrimary || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { mode, at: xy(e), offset }
+    drag.current = { mode, at: svgPoint(svg.current!, e), offset: shift }
   }
   function move(e: Gesture) {
     const d = drag.current
     if (!d) return
     e.stopPropagation()
-    const [x, y] = xy(e)
-    if (d.mode === 'turn')
-      setAngle(Math.round((Math.atan2(y - cy, x - cx) * 18000) / Math.PI) / 100)
-    else {
-      const dx = d.offset[0] + x - d.at[0],
-        dy = d.offset[1] + y - d.at[1]
-      const raw = turnPiece(p, angle, dx, dy)
-      const snap = snapPiece(s, raw, b.parts, snapRadius(svg.current))
-      O([dx + (snap.piece.x - raw.x), dy + (snap.piece.y - raw.y)])
-      setGuide(snap.guide)
+    const [x, y] = svgPoint(svg.current!, e)
+    if (d.mode === 'turn') {
+      O(d.offset)
+      const dx = x - (p.x + p.w / 2 + d.offset[0])
+      const dy = y - (p.y + p.h / 2 + d.offset[1])
+      setAngle(Math.round((Math.atan2(dy, dx) * 18000) / Math.PI) / 100)
+    } else {
+      setReach(snapRadius(svg.current))
+      O([d.offset[0] + x - d.at[0], d.offset[1] + y - d.at[1]])
     }
   }
   function up(e: Gesture) {
     e.stopPropagation()
     drag.current = null
-    setGuide(null)
   }
+  const panel = useRef<HTMLDivElement>(null)
+  const figure = useRef<SVGGElement>(null)
+  const handle = useRef<SVGCircleElement>(null)
+  // Keep the controls stationary until they cover the moving part. Choose
+  // the corner farthest from the handle even if the zoomed part spans the view.
+  const avoidPart = useCallback(() => {
+    const controls = panel.current
+    if (!controls || !figure.current || !handle.current || controls.matches(':active')) return
+    const box = controls.getBoundingClientRect()
+    const part = figure.current.getBoundingClientRect()
+    if (
+      part.right + 12 < box.left ||
+      part.bottom + 12 < box.top ||
+      part.left - 12 > box.right ||
+      part.top - 12 > box.bottom
+    )
+      return
+    const view = controls.parentElement!.getBoundingClientRect()
+    const grip = handle.current.getBoundingClientRect()
+    controls.toggleAttribute('data-below', grip.top + grip.bottom < view.top + view.bottom)
+    controls.toggleAttribute('data-left', grip.left + grip.right > view.left + view.right)
+  }, [])
+  useLayoutEffect(avoidPart, [avoidPart, piece, zoom, pan])
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(avoidPart)
+    observer.observe(panel.current!)
+    observer.observe(panel.current!.parentElement!)
+    return () => observer.disconnect()
+  }, [avoidPart])
   const overlay = (
-    <g className="rotationOverlay" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <g
+      ref={figure}
+      className="rotationOverlay"
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+    >
       <path
         d={svgPath(outline(piece))}
-        strokeWidth={2 * Number(s.k)}
+        strokeWidth="2.5"
+        vectorEffect="non-scaling-stroke"
         stroke={valid ? '#19725c' : '#bd3621'}
         fill={valid ? '#4cba9438' : '#e6654f6b'}
         fillRule="evenodd"
@@ -110,13 +154,14 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
         vectorEffect="non-scaling-stroke"
         pointerEvents="none"
       />
-      <circle cx={cx} cy={cy} r={fs * 0.14} fill="#174965" pointerEvents="none" />
+      <circle cx={cx} cy={cy} r={(fs * 0.14) / zoom} fill="#174965" pointerEvents="none" />
       <circle
+        ref={handle}
         data-turn-handle=""
         aria-label="Ручка поворота"
         cx={hx}
         cy={hy}
-        r={fs * 0.48}
+        r={(fs * 0.48) / zoom}
         fill="white"
         stroke="#174965"
         strokeWidth="2"
@@ -138,11 +183,11 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
           labels={labels}
           numbers={nums}
           svgRef={svg}
-          ghost={{ ...piece, valid, guide }}
+          ghost={{ ...piece, valid, guides }}
           interaction={overlay}
         />
       </div>
-      <div className="turnPanel" onPointerDown={(e) => e.stopPropagation()}>
+      <div ref={panel} className="turnPanel" onPointerDown={(e) => e.stopPropagation()}>
         <strong>
           {p.label} №{Number(p.uid.split('/').at(-1)) + 1}
         </strong>
@@ -150,6 +195,7 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
           Поворот{' '}
           <input
             aria-label="Интерактивный угол"
+            onPointerUp={avoidPart}
             type="range"
             min="-180"
             max="180"
@@ -186,8 +232,12 @@ export function LiveRotation({ s, b, p, labels, nums, zoom, pan, close, save }: 
           </small>
         )}
         <small role="status">
-          {valid ? 'Положение допустимо' : 'Пересечение или недостаточный отступ'} · Потяните фигуру
-          для перемещения
+          {!valid
+            ? 'Пересечение или недостаточный отступ'
+            : guides.length
+              ? 'Привязка к ' + quantity(guides.length, ['кромке', 'кромкам', 'кромкам'])
+              : 'Положение допустимо'}{' '}
+          · Потяните фигуру для перемещения
         </small>
         <footer>
           <button onClick={close}>Отмена</button>
